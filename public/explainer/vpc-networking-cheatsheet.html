@@ -1,0 +1,1442 @@
+<!doctype html><html><head><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="description" content="GCP and AWS VPC networking side by side: diagrams, what each part is and where it lives, a worked firewall-rule example, gcloud and AWS CLI commands, and checklists for &quot;why can't A reach B&quot;.">
+<meta name="note:date" content="2026-12-07">
+<meta name="note:tags" content="gcp, aws, networking">
+<meta name="author" content="Bhupendra Yadav">
+<link rel="icon" type="image/svg+xml" href="/favicon.svg">
+<link rel="icon" type="image/png" sizes="48x48" href="/favicon.png">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png"><style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}</style></head><body>
+<title>VPC Networking Cheatsheet</title>
+<style>
+@font-face { font-family: "IBM Plex Mono"; font-style: normal; font-weight: 400; font-display: swap; src: url(/explainer/fonts/ibm-plex-mono-400-latin.woff2) format("woff2"); }
+@font-face { font-family: "IBM Plex Mono"; font-style: normal; font-weight: 500; font-display: swap; src: url(/explainer/fonts/ibm-plex-mono-500-latin.woff2) format("woff2"); }
+@font-face { font-family: "IBM Plex Sans"; font-style: normal; font-weight: 400 600; font-display: swap; src: url(/explainer/fonts/ibm-plex-sans-latin.woff2) format("woff2"); }
+@font-face { font-family: "Space Grotesk"; font-style: normal; font-weight: 500 700; font-display: swap; src: url(/explainer/fonts/space-grotesk-latin.woff2) format("woff2"); }
+/* Layout: sticky cloud switcher, then per-cloud diagram + concept cards by layer, then shared comparison tables. Light only, by request. */
+:root {
+  color-scheme: light;
+  --bg: #F5F7FA;
+  --surface: #FFFFFF;
+  --ink: #17202A;
+  --muted: #566272;
+  --line: #D8DFE8;
+  --soft: #EEF2F6;
+  --gcp: #2160C4; --gcp-tint: #EBF2FD; --gcp-tint2: #DAE7FA;
+  --aws: #B35A00; --aws-tint: #FFF5EA; --aws-tint2: #FCE6CC;
+  --allow: #1C855A; --allow-tint: #E5F4ED;
+  --deny: #C03A3A; --deny-tint: #FCECEC;
+  --route: #6A4DBC; --route-tint: #F0ECFB;
+  --acc: var(--gcp); --acc-tint: var(--gcp-tint);
+  --f-display: "Space Grotesk", "Segoe UI", system-ui, sans-serif;
+  --f-body: "IBM Plex Sans", "Segoe UI", system-ui, -apple-system, sans-serif;
+  --f-mono: "IBM Plex Mono", ui-monospace, "SF Mono", Menlo, monospace;
+}
+:root[data-cloud="aws"] { --acc: var(--aws); --acc-tint: var(--aws-tint); }
+
+body { background: var(--bg); color: var(--ink); font-family: var(--f-body); font-size: 15px; line-height: 1.55; }
+body::before { content: ""; position: fixed; inset: 0 0 auto; height: env(safe-area-inset-top, 0px); z-index: 10; background: var(--surface); }
+.wrap { max-width: 1120px; margin: 0 auto; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); }
+h1, h2, h3 { font-family: var(--f-display); text-wrap: balance; margin: 0; line-height: 1.2; }
+code, .mono { font-family: var(--f-mono); font-size: 0.88em; }
+code { background: var(--soft); padding: 1px 5px; border-radius: 4px; }
+
+/* header */
+header.top { position: sticky; top: env(safe-area-inset-top, 0px); z-index: 5; background: var(--surface); border-bottom: 1px solid var(--line); }
+header.top .wrap { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 20px; padding-block: 12px; }
+header.top h1 { font-size: 20px; font-weight: 700; letter-spacing: -0.01em; }
+header.top p { margin: 0; color: var(--muted); font-size: 13px; flex: 1 1 260px; min-width: 0; }
+.tabs { display: inline-flex; background: var(--soft); border-radius: 10px; padding: 4px; gap: 4px; }
+.tabs button { font: 600 14px var(--f-display); border: 0; background: transparent; color: var(--muted); padding: 8px 18px; border-radius: 7px; cursor: pointer; }
+.tabs button:hover { color: var(--ink); }
+.tabs button[aria-selected="true"] { background: var(--surface); color: var(--acc); box-shadow: 0 1px 3px rgba(23,32,42,.12); }
+.tabs button:focus-visible, a:focus-visible { outline: 2px solid var(--acc); outline-offset: 2px; }
+
+main { padding-block: 28px 56px; display: grid; gap: 40px; }
+.panel { display: grid; gap: 36px; }
+.lede { display: grid; gap: 6px; max-width: 70ch; }
+.lede h2 { font-size: 28px; color: var(--acc); }
+.lede p { margin: 0; color: var(--muted); }
+
+section.layer { display: grid; gap: 14px; }
+.layer > h2 { font-size: 13px; text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted); font-weight: 600; display: flex; align-items: center; gap: 10px; }
+.layer > h2::after { content: ""; flex: 1; height: 1px; background: var(--line); }
+.layer > .intro { margin: -4px 0 0; color: var(--muted); max-width: 75ch; }
+
+/* diagram */
+.figure { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 16px; display: grid; gap: 12px; }
+.scroll { overflow-x: auto; }
+.scroll svg { display: block; min-width: 760px; width: 100%; height: auto; }
+.legend { display: flex; flex-wrap: wrap; gap: 8px 18px; font-size: 13px; color: var(--muted); }
+.legend span { display: inline-flex; align-items: center; gap: 7px; }
+.sw { width: 22px; height: 12px; border-radius: 3px; border: 2px solid; display: inline-block; }
+
+svg text { font-family: var(--f-body); fill: var(--ink); }
+svg .t-h { font-weight: 600; font-size: 13px; }
+svg .t-s { font-size: 11px; fill: var(--muted); }
+svg .t-m { font-family: var(--f-mono); font-size: 11px; fill: var(--ink); }
+svg .t-acc { fill: var(--acc); }
+svg .b-outer { fill: none; stroke: var(--muted); stroke-dasharray: 5 4; stroke-width: 1.2; }
+svg .b-vpc { fill: var(--acc-tint); stroke: var(--acc); stroke-width: 1.6; }
+svg .b-region { fill: var(--surface); stroke: var(--line); stroke-width: 1.2; }
+svg .b-az { fill: none; stroke: var(--muted); stroke-dasharray: 4 3; stroke-width: 1; }
+svg .b-sub { fill: var(--gcp-tint2); stroke: var(--gcp); stroke-width: 1; }
+svg .b-sub-aws { fill: var(--aws-tint2); stroke: var(--aws); stroke-width: 1; }
+svg .b-sub-priv { fill: var(--soft); stroke: var(--muted); stroke-width: 1; }
+svg .b-vm { fill: var(--surface); stroke: var(--ink); stroke-width: 1; }
+svg .b-fw { fill: var(--allow-tint); stroke: var(--allow); stroke-width: 1.2; }
+svg .b-sg { fill: none; stroke: var(--allow); stroke-width: 2; stroke-dasharray: 5 3; }
+svg .b-nacl { fill: none; stroke: var(--deny); stroke-width: 2; stroke-dasharray: 7 4; }
+svg .b-rt { fill: var(--route-tint); stroke: var(--route); stroke-width: 1; }
+svg .b-ext { fill: var(--surface); stroke: var(--ink); stroke-width: 1.2; }
+svg .b-key { fill: #FFF8DB; stroke: #B08800; stroke-width: 1.6; }
+svg .b-net { fill: var(--soft); stroke: var(--muted); stroke-width: 1; }
+svg .ln { stroke: var(--ink); stroke-width: 1.4; fill: none; }
+svg .ln-d { stroke: var(--muted); stroke-width: 1.2; fill: none; stroke-dasharray: 4 3; }
+svg .arrowhead { fill: var(--ink); }
+
+/* cards */
+.cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr)); gap: 14px; }
+.card { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 16px 18px; display: grid; gap: 10px; align-content: start; min-width: 0; }
+.card.key { border-color: #D9B640; box-shadow: inset 0 3px 0 #E5C34D; }
+.card h3 { font-size: 17px; font-weight: 600; display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 10px; }
+.badge { font: 600 10.5px var(--f-body); text-transform: uppercase; letter-spacing: 0.06em; padding: 2px 7px; border-radius: 20px; background: #FFF3C4; color: #7A5D00; }
+.card .what { margin: 0; }
+.meta { display: grid; grid-template-columns: max-content 1fr; gap: 4px 12px; margin: 0; font-size: 13.5px; padding: 8px 10px; background: var(--soft); border-radius: 7px; }
+.meta dt { color: var(--muted); font-weight: 500; }
+.meta dd { margin: 0; min-width: 0; }
+.meta dd.eq { color: var(--acc); font-weight: 500; }
+.card ul { margin: 0; padding-left: 18px; display: grid; gap: 4px; font-size: 14px; }
+.card ul li::marker { color: var(--acc); }
+
+.callout { border: 1px solid var(--line); border-left: 4px solid var(--acc); background: var(--surface); border-radius: 8px; padding: 12px 16px; max-width: 80ch; }
+.callout p { margin: 0; }
+.callout strong { color: var(--acc); }
+
+/* flows */
+.flow { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; display: grid; gap: 10px; }
+.flow h3 { font-size: 15px; font-weight: 600; }
+.chain { display: flex; flex-wrap: wrap; align-items: stretch; gap: 6px; }
+.step { background: var(--soft); border: 1px solid var(--line); border-radius: 7px; padding: 7px 10px; font-size: 13px; display: grid; gap: 1px; min-width: 0; }
+.step b { font-weight: 600; font-size: 13.5px; }
+.step span { color: var(--muted); font-size: 12px; }
+.step.hl { background: #FFF8DB; border-color: #D9B640; }
+.arrow { align-self: center; color: var(--muted); font-size: 16px; }
+.flow .note { margin: 0; font-size: 13px; color: var(--muted); }
+
+/* checklists */
+.check { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 14px 18px; }
+.check h3 { font-size: 15px; font-weight: 600; margin-bottom: 8px; }
+.check ol { margin: 0; padding-left: 22px; display: grid; gap: 6px; font-size: 14px; }
+.check ol li::marker { font-family: var(--f-mono); color: var(--acc); font-weight: 500; }
+.check p { margin: 10px 0 0; font-size: 13px; color: var(--muted); }
+
+/* shared */
+.shared { display: grid; gap: 28px; border-top: 2px solid var(--line); padding-top: 32px; }
+.shared > .lede h2 { color: var(--ink); }
+.tbl { overflow-x: auto; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; }
+table { border-collapse: collapse; width: 100%; min-width: 640px; font-size: 14px; }
+th, td { text-align: left; vertical-align: top; padding: 9px 12px; border-bottom: 1px solid var(--line); }
+tr:last-child td { border-bottom: 0; }
+thead th { font: 600 12px var(--f-body); text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); background: var(--soft); }
+thead th.g { color: var(--gcp); }
+thead th.a { color: var(--aws); }
+tbody th { font-weight: 600; width: 22%; }
+.yes { color: var(--allow); font-weight: 600; }
+.no { color: var(--deny); font-weight: 600; }
+.gotchas { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr)); gap: 10px; margin: 0; padding: 0; list-style: none; }
+.gotchas li { background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 10px 14px; font-size: 14px; }
+.gotchas li b { display: block; font-family: var(--f-display); font-size: 15px; margin-bottom: 2px; }
+.sub-h { font-size: 18px; font-weight: 600; }
+/* worked example */
+svg .ln-ok { stroke: var(--allow); stroke-width: 1.8; fill: none; }
+svg .ln-bad { stroke: var(--deny); stroke-width: 1.8; fill: none; stroke-dasharray: 6 4; }
+svg .ln-ssh { stroke: var(--allow); stroke-width: 1.4; fill: none; stroke-dasharray: 3 3; }
+svg .ah-ok { fill: var(--allow); }
+svg .ah-bad { fill: var(--deny); }
+svg .t-ok { fill: var(--allow); font-weight: 600; font-size: 11.5px; }
+svg .t-bad { fill: var(--deny); font-weight: 600; font-size: 11.5px; }
+.res { display: inline-block; font: 600 11.5px var(--f-body); text-transform: uppercase; letter-spacing: 0.05em; padding: 2px 8px; border-radius: 20px; white-space: nowrap; }
+.res.ok { background: var(--allow-tint); color: var(--allow); }
+.res.bad { background: var(--deny-tint); color: var(--deny); }
+td .why { display: block; color: var(--muted); font-size: 13px; margin-top: 2px; }
+.pri { font-family: var(--f-mono); font-weight: 500; }
+.lessons { margin: 0; padding-left: 20px; display: grid; gap: 6px; font-size: 14px; max-width: 85ch; }
+.lessons li::marker { color: var(--acc); }
+/* commands */
+.cmds { display: grid; gap: 18px; }
+.cmd-group { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; display: grid; gap: 12px; min-width: 0; }
+.cmd-group > h3 { font-size: 16px; font-weight: 600; }
+.cmd-group > p { margin: -6px 0 0; font-size: 13.5px; color: var(--muted); }
+.cmd { display: grid; gap: 6px; min-width: 0; }
+.cmd .does { margin: 0; font-size: 14px; display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; }
+.cmd .does .side { font: 600 10.5px var(--f-body); text-transform: uppercase; letter-spacing: 0.06em; padding: 2px 7px; border-radius: 20px; background: var(--acc-tint); color: var(--acc); }
+.cmd .does .n { font-family: var(--f-mono); color: var(--acc); font-weight: 500; }
+.codebox { position: relative; min-width: 0; }
+.codebox pre { margin: 0; background: #1E2530; color: #E6EBF1; border-radius: 8px; padding: 10px 12px; padding-right: 64px; overflow-x: auto; font: 12.5px/1.6 var(--f-mono); }
+.codebox pre .c { color: #8FA0B4; }
+.codebox pre .f { color: #9CC8FF; }
+.codebox button { position: absolute; top: 6px; right: 6px; font: 500 11.5px var(--f-body); border: 1px solid #4A5566; background: #2A3340; color: #E6EBF1; border-radius: 5px; padding: 3px 8px; cursor: pointer; }
+.codebox button:hover { background: #374252; }
+.codebox button:focus-visible { outline: 2px solid #9CC8FF; outline-offset: 1px; }
+.two { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr)); gap: 14px; }
+.two > * { min-width: 0; }
+/* context box */
+.about { background: var(--surface); border: 1px solid var(--line); border-left: 4px solid var(--acc); border-radius: 10px; padding: 14px 18px; display: grid; gap: 8px; font-size: 15px; }
+.about .byline { font-size: 13px; color: var(--muted); display: flex; flex-wrap: wrap; gap: 4px 14px; }
+.about .byline a { color: var(--muted); }
+.about dl { margin: 0; display: grid; gap: 6px; }
+.about dt { font: 600 12px var(--f-body); letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
+.about dd { margin: 0 0 4px; max-width: 75ch; }
+footer.end { border-top: 1px solid var(--line); padding-top: 18px; color: var(--muted); font-size: 14px; }
+footer.end p { margin: 0 0 6px; max-width: 85ch; }
+footer.end a { color: var(--acc); }
+@media (prefers-reduced-motion: no-preference) { .tabs button { transition: background .15s, color .15s; } }
+</style>
+
+<header class="top">
+  <div class="wrap">
+    <h1>VPC Networking Cheatsheet</h1>
+    <p>Quick reference. Pick a cloud. Read the diagram first, then each part: what it is, where it lives, what to remember.</p>
+    <div class="tabs" role="tablist" aria-label="Cloud">
+      <button role="tab" id="tab-gcp" aria-controls="gcp" aria-selected="true" data-tab="gcp">GCP</button>
+      <button role="tab" id="tab-aws" aria-controls="aws" aria-selected="false" data-tab="aws" tabindex="-1">AWS</button>
+    </div>
+  </div>
+</header>
+
+<main class="wrap">
+
+<aside class="about" aria-label="About this explainer">
+  <div class="byline"><a href="/explainer/">&larr; Explainers</a><span>Bhupendra Yadav</span><span>Dec 2026</span><a href="/">bhupixb.github.io</a></div>
+  <dl>
+    <dt>The problem</dt>
+    <dd>GCP and AWS use the same words for different things. A GCP VPC is global and an AWS VPC is regional. A GCP subnet covers a region and an AWS subnet covers one zone. GCP has firewall rules on the VPC; AWS has security groups on each network card and NACLs on each subnet. When you work in both clouds, it is easy to mix them up and look in the wrong place when traffic fails.</dd>
+    <dt>What this page is</dt>
+    <dd>A quick reference. Pick GCP or AWS at the top. Each cloud has a diagram, then cards for each part: what it is, where it lives, and what it maps to in the other cloud. There is a worked firewall example, copyable CLI commands, and a "can A reach B?" checklist. The tables at the bottom put both clouds side by side. Claude built it for me while I was learning VPC networking in both clouds.</dd>
+    <dt>Assumes</dt>
+    <dd>Basic IP networking: CIDR ranges, ports, and what a route and a firewall do.</dd>
+  </dl>
+</aside>
+
+<!-- ============================ GCP ============================ -->
+<div class="panel" id="gcp" role="tabpanel" aria-labelledby="tab-gcp">
+  <div class="lede">
+    <h2>Google Cloud</h2>
+    <p>One VPC is global. Subnets are regional. Firewall rules live on the VPC and pick VMs by tag. There are no security groups and no NACLs.</p>
+  </div>
+
+  <div class="figure">
+    <div class="scroll">
+      <svg viewBox="0 0 920 440" role="img" aria-label="GCP: a global VPC with regional subnets, VPC-wide firewall rules, and links to internet, load balancer forwarding rule, peered VPC and on-prem">
+        <defs>
+          <marker id="arG" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="arrowhead" d="M0,0 L10,5 L0,10 z"/></marker>
+        </defs>
+        <rect class="b-outer" x="10" y="10" width="700" height="420" rx="12"/>
+        <text class="t-s" x="24" y="29">Project: my-project</text>
+
+        <rect class="b-vpc" x="26" y="40" width="668" height="378" rx="10"/>
+        <text class="t-h t-acc" x="42" y="62">VPC  vpc-main  ·  global  ·  has no CIDR of its own</text>
+
+        <rect class="b-fw" x="42" y="74" width="636" height="34" rx="6"/>
+        <text class="t-h" x="56" y="96" style="fill:var(--allow)">Firewall rules</text>
+        <text class="t-s" x="160" y="96">live on the VPC · pick VMs by network tag or service account · stateful</text>
+
+        <!-- region 1 -->
+        <rect class="b-region" x="42" y="122" width="310" height="236" rx="8"/>
+        <text class="t-h" x="56" y="142">Region us-central1</text>
+        <rect class="b-sub" x="56" y="152" width="282" height="146" rx="6"/>
+        <text class="t-h" x="68" y="170">subnet-a</text><text class="t-m" x="132" y="170">10.10.0.0/20</text>
+        <text class="t-s" x="68" y="185">regional: covers every zone</text>
+        <rect class="b-az" x="68" y="195" width="125" height="92" rx="5"/>
+        <text class="t-s" x="76" y="210">zone a</text>
+        <rect class="b-vm" x="80" y="216" width="102" height="60" rx="5"/>
+        <text class="t-h" x="131" y="235" text-anchor="middle">vm-1</text>
+        <text class="t-s" x="131" y="250" text-anchor="middle">tag: web</text>
+        <text class="t-m" x="131" y="266" text-anchor="middle">10.10.0.2</text>
+        <rect class="b-az" x="201" y="195" width="125" height="92" rx="5"/>
+        <text class="t-s" x="209" y="210">zone b</text>
+        <rect class="b-vm" x="213" y="216" width="102" height="60" rx="5"/>
+        <text class="t-h" x="264" y="235" text-anchor="middle">vm-2</text>
+        <text class="t-s" x="264" y="250" text-anchor="middle">tag: db</text>
+        <text class="t-m" x="264" y="266" text-anchor="middle">10.10.0.3</text>
+        <rect class="b-rt" x="56" y="308" width="282" height="38" rx="6"/>
+        <text class="t-h" x="68" y="331">Cloud Router + Cloud NAT</text>
+        <text class="t-s" x="230" y="331">out only, no inbound</text>
+
+        <!-- region 2 -->
+        <rect class="b-region" x="368" y="122" width="310" height="236" rx="8"/>
+        <text class="t-h" x="382" y="142">Region europe-west1</text>
+        <rect class="b-sub" x="382" y="152" width="282" height="146" rx="6"/>
+        <text class="t-h" x="394" y="170">subnet-b</text><text class="t-m" x="458" y="170">10.20.0.0/20</text>
+        <text class="t-s" x="394" y="185">regional: covers every zone</text>
+        <rect class="b-az" x="394" y="195" width="125" height="92" rx="5"/>
+        <text class="t-s" x="402" y="210">zone b</text>
+        <rect class="b-vm" x="406" y="216" width="102" height="60" rx="5"/>
+        <text class="t-h" x="457" y="235" text-anchor="middle">vm-3</text>
+        <text class="t-s" x="457" y="250" text-anchor="middle">no external IP</text>
+        <text class="t-m" x="457" y="266" text-anchor="middle">10.20.0.2</text>
+        <rect class="b-az" x="527" y="195" width="125" height="92" rx="5"/>
+        <text class="t-s" x="535" y="210">zone c</text>
+        <text class="t-s" x="589" y="250" text-anchor="middle">(no VMs yet)</text>
+        <rect class="b-rt" x="382" y="308" width="282" height="38" rx="6"/>
+        <text class="t-h" x="394" y="331">Routes</text>
+        <text class="t-s" x="446" y="331">one table for the whole VPC</text>
+
+        <!-- cross region -->
+        <line class="ln-d" x1="190" y1="378" x2="530" y2="378" marker-start="url(#arG)" marker-end="url(#arG)"/>
+        <text class="t-s" x="360" y="402" text-anchor="middle">vm-1 ⇄ vm-3 talk on private IPs across regions. Same VPC, so no peering and no VPN.</text>
+
+        <!-- right column -->
+        <rect class="b-ext" x="730" y="16" width="176" height="40" rx="20"/>
+        <text class="t-h" x="818" y="41" text-anchor="middle">Internet</text>
+        <line class="ln" x1="818" y1="56" x2="818" y2="98" marker-end="url(#arG)"/>
+
+        <rect class="b-key" x="730" y="100" width="176" height="64" rx="6"/>
+        <text class="t-h" x="818" y="120" text-anchor="middle">Forwarding rule</text>
+        <text class="t-m" x="818" y="137" text-anchor="middle">34.120.5.7 : 443</text>
+        <text class="t-s" x="818" y="154" text-anchor="middle">front door (IP:port) of an LB</text>
+        <line class="ln" x1="730" y1="132" x2="698" y2="132" marker-end="url(#arG)"/>
+
+        <rect class="b-net" x="730" y="200" width="176" height="64" rx="6"/>
+        <text class="t-h" x="818" y="220" text-anchor="middle">Peered VPC</text>
+        <text class="t-m" x="818" y="237" text-anchor="middle">10.50.0.0/16</text>
+        <text class="t-s" x="818" y="254" text-anchor="middle">ranges must not overlap</text>
+        <line class="ln" x1="698" y1="232" x2="728" y2="232" marker-start="url(#arG)" marker-end="url(#arG)"/>
+
+        <rect class="b-net" x="730" y="300" width="176" height="64" rx="6"/>
+        <text class="t-h" x="818" y="320" text-anchor="middle">On-prem / other cloud</text>
+        <text class="t-s" x="818" y="337" text-anchor="middle">Cloud VPN or Interconnect</text>
+        <text class="t-s" x="818" y="354" text-anchor="middle">routes learned by Cloud Router</text>
+        <line class="ln" x1="698" y1="332" x2="728" y2="332" marker-start="url(#arG)" marker-end="url(#arG)"/>
+      </svg>
+    </div>
+    <div class="legend">
+      <span><i class="sw" style="border-color:var(--gcp);background:var(--gcp-tint)"></i>VPC (global)</span>
+      <span><i class="sw" style="border-color:var(--gcp);background:var(--gcp-tint2)"></i>Subnet (regional)</span>
+      <span><i class="sw" style="border-color:var(--allow);background:var(--allow-tint)"></i>Firewall rules (VPC level)</span>
+      <span><i class="sw" style="border-color:var(--route);background:var(--route-tint)"></i>Routing / NAT</span>
+      <span><i class="sw" style="border-color:#B08800;background:#FFF8DB"></i>Load balancer entry</span>
+    </div>
+  </div>
+
+  <section class="layer">
+    <h2>Network and addresses</h2>
+    <div class="cards">
+      <article class="card">
+        <h3>VPC</h3>
+        <p class="what">A private network. It is <b>global</b>: one VPC can have subnets in many regions.</p>
+        <dl class="meta"><dt>Lives in</dt><dd>A project. Global.</dd><dt>CIDR</dt><dd>None on the VPC. Only subnets have ranges.</dd><dt>AWS ≈</dt><dd class="eq">VPC (but AWS VPC is regional)</dd></dl>
+        <ul>
+          <li>Auto mode: one subnet per region, made for you. Custom mode: you make the subnets. Use custom.</li>
+          <li>VMs in different regions talk on private IPs with no extra setup.</li>
+        </ul>
+      </article>
+      <article class="card">
+        <h3>Subnet</h3>
+        <p class="what">An IP range inside the VPC. It is <b>regional</b> and covers all zones in that region.</p>
+        <dl class="meta"><dt>Lives in</dt><dd>One region of a VPC</dd><dt>Has</dt><dd>Primary range + optional secondary ranges</dd><dt>AWS ≈</dt><dd class="eq">Subnet (but AWS subnet is one AZ)</dd></dl>
+        <ul>
+          <li>Secondary ranges hold GKE pod and service IPs (alias IPs).</li>
+          <li>A subnet is not "public" or "private". A VM is public only if it has an external IP.</li>
+          <li>You can grow a range later. You cannot shrink it.</li>
+        </ul>
+      </article>
+      <article class="card">
+        <h3>IP addresses</h3>
+        <p class="what">Each VM NIC gets an internal IP from its subnet. An external IP is optional.</p>
+        <dl class="meta"><dt>Attached to</dt><dd>VM network interface, or a forwarding rule</dd><dt>Types</dt><dd>Ephemeral (changes) or static (reserved)</dd><dt>AWS ≈</dt><dd class="eq">Private IP / Elastic IP</dd></dl>
+        <ul>
+          <li>A static external IP on a forwarding rule is the public IP of a load balancer.</li>
+        </ul>
+      </article>
+      <article class="card">
+        <h3>Shared VPC</h3>
+        <p class="what">One host project owns the VPC. Service projects put their VMs in its subnets.</p>
+        <dl class="meta"><dt>Lives in</dt><dd>Host project; used by service projects</dd><dt>AWS ≈</dt><dd class="eq">Subnet sharing with AWS RAM</dd></dl>
+        <ul>
+          <li>The network team keeps control of subnets and firewall rules in one place.</li>
+        </ul>
+      </article>
+    </div>
+  </section>
+
+  <section class="layer">
+    <h2>Routing and internet</h2>
+    <div class="cards">
+      <article class="card">
+        <h3>Routes</h3>
+        <p class="what">Rules that say where a packet goes next, by destination range.</p>
+        <dl class="meta"><dt>Lives in</dt><dd>The VPC. One route table for all subnets.</dd><dt>Kinds</dt><dd>Subnet routes (auto), default route, custom static, dynamic (BGP)</dd><dt>AWS ≈</dt><dd class="eq">Route table (but AWS has one per subnet)</dd></dl>
+        <ul>
+          <li>Default route <code>0.0.0.0/0 → default-internet-gateway</code> is made for you.</li>
+          <li>A static route can use network tags, so it applies only to some VMs.</li>
+          <li>Most specific range wins. Then lower priority number wins.</li>
+        </ul>
+      </article>
+      <article class="card">
+        <h3>Cloud Router</h3>
+        <p class="what">A managed BGP speaker. It learns and shares routes. It does not carry packets.</p>
+        <dl class="meta"><dt>Lives in</dt><dd>One region of a VPC</dd><dt>Used by</dt><dd>Cloud NAT, Cloud VPN, Interconnect</dd><dt>AWS ≈</dt><dd class="eq">BGP on VPN / Direct Connect gateway</dd></dl>
+      </article>
+      <article class="card">
+        <h3>Cloud NAT</h3>
+        <p class="what">Lets VMs with no external IP go out to the internet. Nobody can come in.</p>
+        <dl class="meta"><dt>Lives in</dt><dd>A region, on a Cloud Router</dd><dt>Applies to</dt><dd>Chosen subnets in that region</dd><dt>AWS ≈</dt><dd class="eq">NAT Gateway</dd></dl>
+        <ul>
+          <li>Not a VM or a box in the path. It is software-defined config.</li>
+          <li>You can fix its outbound IPs so partners can allow-list them.</li>
+        </ul>
+      </article>
+      <article class="card">
+        <h3>Private Google Access</h3>
+        <p class="what">Lets VMs with no external IP call Google APIs (Storage, BigQuery) on internal paths.</p>
+        <dl class="meta"><dt>Turned on per</dt><dd>Subnet</dd><dt>AWS ≈</dt><dd class="eq">Gateway / interface VPC endpoints</dd></dl>
+      </article>
+    </div>
+  </section>
+
+  <section class="layer">
+    <h2>Traffic filtering</h2>
+    <div class="callout"><p><strong>GCP has no security groups and no NACLs.</strong> Firewall rules do the job. They are stateful like a security group, but you define them on the VPC and point them at VMs by network tag or service account.</p></div>
+    <div class="cards">
+      <article class="card key">
+        <h3>Firewall rule <span class="badge">Often confused</span></h3>
+        <p class="what">An allow or deny rule for traffic to or from VMs. Stateful: return traffic is allowed for you.</p>
+        <dl class="meta"><dt>Lives in</dt><dd>The VPC (not on a subnet, not on a VM)</dd><dt>Applies to</dt><dd>Target: all VMs, a network tag, or a service account</dd><dt>AWS ≈</dt><dd class="eq">Security group</dd></dl>
+        <ul>
+          <li>Direction: ingress or egress. Action: allow or deny.</li>
+          <li>Priority 0 to 65535. <b>Lower number wins.</b> On a tie, deny wins.</li>
+          <li>Hidden defaults: deny all ingress, allow all egress (priority 65535).</li>
+          <li>Source can be a CIDR, a tag, or a service account.</li>
+        </ul>
+      </article>
+      <article class="card">
+        <h3>Firewall policies</h3>
+        <p class="what">Groups of firewall rules at a higher level. They are checked before VPC rules.</p>
+        <dl class="meta"><dt>Lives in</dt><dd>Hierarchical: org or folder. Network policy: VPC (global or regional).</dd><dt>AWS ≈</dt><dd class="eq">AWS Firewall Manager / Network Firewall</dd></dl>
+        <ul>
+          <li>Org can deny something that no project rule can open.</li>
+          <li>Action <code>goto_next</code> passes the decision down to the next level.</li>
+        </ul>
+      </article>
+      <article class="card">
+        <h3>Network tag / service account</h3>
+        <p class="what">The label on a VM that firewall rules and routes use to pick it.</p>
+        <dl class="meta"><dt>Attached to</dt><dd>The VM instance</dd><dt>AWS ≈</dt><dd class="eq">"Which SG is on the ENI"</dd></dl>
+        <ul>
+          <li>Tag <code>web</code> on vm-1 + rule "allow tcp:443 to tag web" = vm-1 gets 443.</li>
+          <li>Service account is safer than a tag. Changing it needs more IAM rights.</li>
+        </ul>
+      </article>
+    </div>
+  </section>
+
+  <section class="layer">
+    <h2>Firewall rules: worked example</h2>
+    <p class="intro">A small 3-tier app in one VPC. Five VMs, four service accounts, two tags, six rules. Then we send nine packets and see which rule decides each one.</p>
+
+    <div class="figure">
+      <div class="scroll">
+        <svg viewBox="0 0 900 262" role="img" aria-label="Example: internet to web VMs on 443, web to app on 8080, app to db on 5433, bastion SSH to web allowed, bastion SSH to db denied, web to db denied">
+          <defs>
+            <marker id="mOk" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path class="ah-ok" d="M0,0 L10,5 L0,10 z"/></marker>
+            <marker id="mBad" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path class="ah-bad" d="M0,0 L10,5 L0,10 z"/></marker>
+          </defs>
+          <rect class="b-vpc" x="140" y="16" width="750" height="238" rx="10"/>
+          <text class="t-h t-acc" x="156" y="38">VPC vpc-main · subnet 10.10.0.0/20</text>
+
+          <rect class="b-ext" x="10" y="136" width="110" height="58" rx="29"/>
+          <text class="t-h" x="65" y="169" text-anchor="middle">Internet</text>
+
+          <rect class="b-vm" x="410" y="28" width="150" height="58" rx="6"/>
+          <text class="t-h" x="420" y="46">bastion</text>
+          <text class="t-m" x="420" y="62">tag: ssh</text>
+          <text class="t-m" x="420" y="77">SA: ops-sa</text>
+
+          <rect class="b-vm" x="170" y="100" width="150" height="58" rx="6"/>
+          <text class="t-h" x="180" y="118">web-1</text>
+          <text class="t-m" x="180" y="134">tag: web</text>
+          <text class="t-m" x="180" y="149">SA: web-sa</text>
+
+          <rect class="b-vm" x="170" y="172" width="150" height="58" rx="6"/>
+          <text class="t-h" x="180" y="190">web-2</text>
+          <text class="t-m" x="180" y="206">tag: web</text>
+          <text class="t-m" x="180" y="221">SA: web-sa</text>
+
+          <rect class="b-vm" x="410" y="136" width="150" height="58" rx="6"/>
+          <text class="t-h" x="420" y="154">app-1</text>
+          <text class="t-m" x="420" y="170">tag: (none)</text>
+          <text class="t-m" x="420" y="185">SA: app-sa</text>
+
+          <rect class="b-vm" x="650" y="136" width="150" height="58" rx="6"/>
+          <text class="t-h" x="660" y="154">db-1</text>
+          <text class="t-m" x="660" y="170">tag: (none)</text>
+          <text class="t-m" x="660" y="185">SA: db-sa</text>
+
+          <line class="ln-ok" x1="120" y1="155" x2="167" y2="132" marker-end="url(#mOk)"/>
+          <line class="ln-ok" x1="120" y1="176" x2="167" y2="199" marker-end="url(#mOk)"/>
+          <text class="t-ok" x="126" y="132">443 ①</text>
+
+          <line class="ln-ok" x1="320" y1="132" x2="407" y2="158" marker-end="url(#mOk)"/>
+          <line class="ln-ok" x1="320" y1="199" x2="407" y2="174" marker-end="url(#mOk)"/>
+          <text class="t-ok" x="336" y="170">8080 ③</text>
+
+          <line class="ln-ok" x1="560" y1="165" x2="647" y2="165" marker-end="url(#mOk)"/>
+          <text class="t-ok" x="580" y="158">5433 ⑤</text>
+
+          <line class="ln-ssh" x1="410" y1="62" x2="322" y2="108" marker-end="url(#mOk)"/>
+          <text class="t-ok" x="336" y="72">22 ⑥</text>
+
+          <line class="ln-bad" x1="560" y1="62" x2="700" y2="133" marker-end="url(#mBad)"/>
+          <text class="t-bad" x="640" y="80">22 ⑦ denied</text>
+
+          <path class="ln-bad" d="M245 230 Q 490 282 722 197" marker-end="url(#mBad)"/>
+          <text class="t-bad" x="455" y="236">5433 ④ denied</text>
+        </svg>
+      </div>
+      <div class="legend">
+        <span><i class="sw" style="border-color:var(--allow)"></i>Allowed</span>
+        <span><i class="sw" style="border-color:var(--deny);border-style:dashed"></i>Denied</span>
+        <span>Circled numbers match the packet table below.</span>
+      </div>
+    </div>
+
+    <h3 class="sub-h">The rules on vpc-main</h3>
+    <div class="tbl">
+      <table>
+        <thead><tr><th>Name</th><th>Pri</th><th>Dir</th><th>Action</th><th>Port</th><th>Source (who sends)</th><th>Target (who receives)</th></tr></thead>
+        <tbody>
+          <tr><td><code>allow-https-web</code></td><td class="pri">1000</td><td>IN</td><td class="yes">ALLOW</td><td>tcp:443</td><td>0.0.0.0/0</td><td>tag <code>web</code></td></tr>
+          <tr><td><code>allow-web-to-app</code></td><td class="pri">1000</td><td>IN</td><td class="yes">ALLOW</td><td>tcp:8080</td><td>SA <code>web-sa</code></td><td>SA <code>app-sa</code></td></tr>
+          <tr><td><code>allow-app-to-db</code></td><td class="pri">1000</td><td>IN</td><td class="yes">ALLOW</td><td>tcp:5433</td><td>SA <code>app-sa</code></td><td>SA <code>db-sa</code></td></tr>
+          <tr><td><code>allow-ssh-bastion</code></td><td class="pri">1000</td><td>IN</td><td class="yes">ALLOW</td><td>tcp:22</td><td>tag <code>ssh</code></td><td>all VMs</td></tr>
+          <tr><td><code>deny-ssh-db</code></td><td class="pri">900</td><td>IN</td><td class="no">DENY</td><td>tcp:22</td><td>0.0.0.0/0</td><td>SA <code>db-sa</code></td></tr>
+          <tr><td><code>deny-db-egress</code></td><td class="pri">1000</td><td>OUT</td><td class="no">DENY</td><td>all</td><td>(dest) 0.0.0.0/0</td><td>SA <code>db-sa</code></td></tr>
+          <tr><td><i>implied</i></td><td class="pri">65535</td><td>IN</td><td class="no">DENY</td><td>all</td><td>anything</td><td>all VMs</td></tr>
+          <tr><td><i>implied</i></td><td class="pri">65535</td><td>OUT</td><td class="yes">ALLOW</td><td>all</td><td>(dest) anything</td><td>all VMs</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <h3 class="sub-h">Send nine packets</h3>
+    <p class="intro">For each new connection, GCP takes every rule that matches (direction, target, source, port). The lowest priority number wins. If an allow and a deny have the same number, deny wins. Replies to an allowed connection always pass.</p>
+    <div class="tbl">
+      <table>
+        <thead><tr><th>#</th><th>Packet</th><th>Rules that match</th><th>Result</th></tr></thead>
+        <tbody>
+          <tr><td class="pri">1</td><td>Internet → web-1 :443</td><td><code>allow-https-web</code> (1000)<span class="why">web-1 has tag web.</span></td><td><span class="res ok">Allowed</span></td></tr>
+          <tr><td class="pri">2</td><td>Internet → app-1 :8080</td><td>only implied deny (65535)<span class="why">No rule lets the internet reach app-sa.</span></td><td><span class="res bad">Denied</span></td></tr>
+          <tr><td class="pri">3</td><td>web-2 → app-1 :8080</td><td><code>allow-web-to-app</code> (1000)<span class="why">Sender runs as web-sa; receiver runs as app-sa.</span></td><td><span class="res ok">Allowed</span></td></tr>
+          <tr><td class="pri">4</td><td>web-1 → db-1 :5433</td><td>only implied deny (65535)<span class="why"><code>allow-app-to-db</code> needs sender app-sa. web-1 is web-sa. Web cannot skip the app tier.</span></td><td><span class="res bad">Denied</span></td></tr>
+          <tr><td class="pri">5</td><td>app-1 → db-1 :5433, and the reply back</td><td><code>allow-app-to-db</code> (1000)<span class="why">The reply from db-1 passes even though <code>deny-db-egress</code> exists. Rules are stateful.</span></td><td><span class="res ok">Allowed</span></td></tr>
+          <tr><td class="pri">6</td><td>bastion → web-1 :22</td><td><code>allow-ssh-bastion</code> (1000)<span class="why">bastion has tag ssh. Target is all VMs.</span></td><td><span class="res ok">Allowed</span></td></tr>
+          <tr><td class="pri">7</td><td>bastion → db-1 :22</td><td><code>deny-ssh-db</code> (900) and <code>allow-ssh-bastion</code> (1000)<span class="why">Both match. 900 is lower, so the deny wins.</span></td><td><span class="res bad">Denied</span></td></tr>
+          <tr><td class="pri">8</td><td>db-1 → internet :443 (apt update)</td><td><code>deny-db-egress</code> (1000)<span class="why">A new connection going out from db-sa. Not a reply.</span></td><td><span class="res bad">Denied</span></td></tr>
+          <tr><td class="pri">9</td><td>Someone adds tag <code>web</code> to db-1. Internet → db-1 :443</td><td><code>allow-https-web</code> (1000)<span class="why">Anyone who can edit the VM can add a tag. Now the DB is open to the internet on 443.</span></td><td><span class="res bad">Risk: allowed</span></td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <h3 class="sub-h">What to take away</h3>
+    <ul class="lessons">
+      <li><b>Target = the VM that receives</b> (for ingress) or <b>sends</b> (for egress). Source = the other side.</li>
+      <li><b>Tag vs service account.</b> A tag is a free label; anyone with <code>compute.instances.setTags</code> can change it (packet 9). The SA is set when the VM is made. To change it you must stop the VM and have IAM rights on the SA. So use SAs for security rules and tags for convenience.</li>
+      <li><b>Source tag / SA only works for traffic from a VM's internal IP in the same VPC.</b> It does not work across VPC peering or from external IPs. There, use CIDR ranges.</li>
+      <li><b>One rule cannot mix kinds.</b> Use tags or SAs for target, not both. Same for source.</li>
+      <li><b>Use a lower number to make an exception.</b> Packet 7: the deny at 900 cuts a hole out of the broader allow at 1000.</li>
+      <li><b>Egress deny does not break replies.</b> Packet 5 vs packet 8.</li>
+      <li><b>AWS version of this design:</b> one SG per tier (<code>sg-web</code>, <code>sg-app</code>, <code>sg-db</code>), and rules like "sg-db allows 5433 from sg-app". SG references work like GCP source SAs. SGs have no deny, so packet 7 needs a NACL or just no allow rule.</li>
+    </ul>
+
+    <div class="cmd-group">
+      <h3>These rules as gcloud commands</h3>
+      <div class="cmd">
+        <p class="does">Creates the six rules above. The implied rules already exist.</p>
+        <div class="codebox"><pre>gcloud compute firewall-rules create allow-https-web --network=vpc-main \
+  --direction=INGRESS --action=ALLOW --rules=tcp:443 --priority=1000 \
+  --source-ranges=0.0.0.0/0 --target-tags=web
+
+gcloud compute firewall-rules create allow-web-to-app --network=vpc-main \
+  --direction=INGRESS --action=ALLOW --rules=tcp:8080 --priority=1000 \
+  --source-service-accounts=web-sa@PROJECT.iam.gserviceaccount.com \
+  --target-service-accounts=app-sa@PROJECT.iam.gserviceaccount.com
+
+gcloud compute firewall-rules create allow-app-to-db --network=vpc-main \
+  --direction=INGRESS --action=ALLOW --rules=tcp:5433 --priority=1000 \
+  --source-service-accounts=app-sa@PROJECT.iam.gserviceaccount.com \
+  --target-service-accounts=db-sa@PROJECT.iam.gserviceaccount.com
+
+gcloud compute firewall-rules create allow-ssh-bastion --network=vpc-main \
+  --direction=INGRESS --action=ALLOW --rules=tcp:22 --priority=1000 \
+  --source-tags=ssh
+
+gcloud compute firewall-rules create deny-ssh-db --network=vpc-main \
+  --direction=INGRESS --action=DENY --rules=tcp:22 --priority=900 \
+  --source-ranges=0.0.0.0/0 \
+  --target-service-accounts=db-sa@PROJECT.iam.gserviceaccount.com
+
+gcloud compute firewall-rules create deny-db-egress --network=vpc-main \
+  --direction=EGRESS --action=DENY --rules=all --priority=1000 \
+  --destination-ranges=0.0.0.0/0 \
+  --target-service-accounts=db-sa@PROJECT.iam.gserviceaccount.com</pre><button type="button">Copy</button></div>
+      </div>
+      <div class="cmd">
+        <p class="does">Shows the tags and SA on a VM, so you know which rules can match it.</p>
+        <div class="codebox"><pre>gcloud compute instances describe db-1 --zone=us-central1-a \
+  --format="yaml(tags.items, serviceAccounts[].email)"</pre><button type="button">Copy</button></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="layer">
+    <h2>Load balancing</h2>
+    <p class="intro">A GCP load balancer is not one object. It is a chain of parts. The forwarding rule is the first part.</p>
+    <div class="flow">
+      <h3>Request path through an HTTPS load balancer</h3>
+      <div class="chain">
+        <div class="step"><b>Client</b><span>calls 34.120.5.7</span></div><span class="arrow">→</span>
+        <div class="step hl"><b>Forwarding rule</b><span>IP + protocol + port</span></div><span class="arrow">→</span>
+        <div class="step"><b>Target proxy</b><span>ends TLS / HTTP</span></div><span class="arrow">→</span>
+        <div class="step"><b>URL map</b><span>host / path → service</span></div><span class="arrow">→</span>
+        <div class="step"><b>Backend service</b><span>balancing + health check</span></div><span class="arrow">→</span>
+        <div class="step"><b>Backends</b><span>instance group or NEG</span></div>
+      </div>
+      <p class="note">Passthrough network LB (TCP/UDP) is shorter: forwarding rule → backend service → VMs. No proxy, no URL map. Client IP is kept.</p>
+    </div>
+    <div class="cards">
+      <article class="card key">
+        <h3>Forwarding rule <span class="badge">Often confused</span></h3>
+        <p class="what">The front door of a load balancer. It says: "traffic to <b>this IP</b>, <b>this protocol</b>, <b>these ports</b> goes to <b>this target</b>."</p>
+        <dl class="meta"><dt>Lives in</dt><dd>A region, or global. External or internal.</dd><dt>Points to</dt><dd>Target proxy, backend service, target instance, or a PSC service attachment</dd><dt>AWS ≈</dt><dd class="eq">LB listener + the LB's IP / DNS name</dd></dl>
+        <ul>
+          <li>It is <b>not</b> a route and <b>not</b> a firewall rule. It does not move traffic between subnets.</li>
+          <li>The LB "IP address" you see in the console is the forwarding rule's IP.</li>
+          <li>Two forwarding rules can share one IP on different ports (80 and 443).</li>
+          <li>A PSC endpoint is also a forwarding rule, with an internal IP.</li>
+        </ul>
+      </article>
+      <article class="card">
+        <h3>Target proxy</h3>
+        <p class="what">Ends the client connection and opens a new one to the backend. Holds the TLS certificate.</p>
+        <dl class="meta"><dt>Used by</dt><dd>Proxy LBs only (HTTP(S), SSL, TCP proxy)</dd><dt>AWS ≈</dt><dd class="eq">ALB listener with certificate</dd></dl>
+      </article>
+      <article class="card">
+        <h3>URL map</h3>
+        <p class="what">Rules that send a request to a backend service by host name and path.</p>
+        <dl class="meta"><dt>Used by</dt><dd>HTTP(S) LBs only</dd><dt>AWS ≈</dt><dd class="eq">ALB listener rules</dd></dl>
+      </article>
+      <article class="card">
+        <h3>Backend service + health check</h3>
+        <p class="what">A group of backends and the policy for them: balancing mode, timeouts, health check, session affinity.</p>
+        <dl class="meta"><dt>Backends</dt><dd>Managed instance group (MIG) or network endpoint group (NEG)</dd><dt>AWS ≈</dt><dd class="eq">Target group</dd></dl>
+        <ul>
+          <li>Health checks come from Google ranges <code>35.191.0.0/16</code> and <code>130.211.0.0/22</code>. Allow them in a firewall rule.</li>
+        </ul>
+      </article>
+    </div>
+  </section>
+
+  <section class="layer">
+    <h2>Connecting networks</h2>
+    <div class="flow">
+      <h3>Private Service Connect (consumer reaches a producer's service)</h3>
+      <div class="chain">
+        <div class="step"><b>Consumer VM</b><span>calls 10.0.5.9</span></div><span class="arrow">→</span>
+        <div class="step hl"><b>PSC endpoint</b><span>a forwarding rule, internal IP</span></div><span class="arrow">→</span>
+        <div class="step"><b>Service attachment</b><span>in producer VPC</span></div><span class="arrow">→</span>
+        <div class="step"><b>Internal LB</b><span>producer side</span></div><span class="arrow">→</span>
+        <div class="step"><b>Producer VMs</b><span>the service</span></div>
+      </div>
+      <p class="note">One direction only. Only the one service is exposed, not the whole network. CIDRs may overlap because PSC uses NAT.</p>
+    </div>
+    <div class="cards">
+      <article class="card">
+        <h3>VPC Network Peering</h3>
+        <p class="what">Joins two VPCs so they talk on private IPs. Can cross projects and orgs.</p>
+        <dl class="meta"><dt>Scope</dt><dd>VPC to VPC, 1 to 1</dd><dt>Routes</dt><dd>Subnet routes are shared for you. Custom routes: turn on export / import.</dd><dt>AWS ≈</dt><dd class="eq">VPC peering</dd></dl>
+        <ul>
+          <li><b>Not transitive.</b> A–B and B–C does not give A–C.</li>
+          <li>Ranges must not overlap.</li>
+          <li>Firewall rules still apply on each side. Peering alone does not open ports.</li>
+          <li>Both sides must create the peering before it goes active.</li>
+        </ul>
+      </article>
+      <article class="card">
+        <h3>Private Service Connect</h3>
+        <p class="what">Reach one service in another VPC through an internal IP in your own subnet.</p>
+        <dl class="meta"><dt>Consumer side</dt><dd>Endpoint = forwarding rule + internal IP</dd><dt>Producer side</dt><dd>Service attachment on an internal LB</dd><dt>AWS ≈</dt><dd class="eq">PrivateLink (interface endpoint + endpoint service)</dd></dl>
+        <ul>
+          <li>Use it when you want to share a service, not a network.</li>
+        </ul>
+      </article>
+      <article class="card">
+        <h3>Network Connectivity Center</h3>
+        <p class="what">A hub. VPCs, VPNs and Interconnects join as spokes and can reach each other.</p>
+        <dl class="meta"><dt>Lives in</dt><dd>A project. Global hub.</dd><dt>AWS ≈</dt><dd class="eq">Transit Gateway</dd></dl>
+        <ul><li>Use it when peering every pair of VPCs gets too large.</li></ul>
+      </article>
+      <article class="card">
+        <h3>Cloud VPN / Interconnect</h3>
+        <p class="what">Links the VPC to on-prem or another cloud. VPN goes over the internet (IPsec). Interconnect is a private line.</p>
+        <dl class="meta"><dt>Lives in</dt><dd>A region of a VPC, with a Cloud Router</dd><dt>AWS ≈</dt><dd class="eq">Site-to-Site VPN / Direct Connect</dd></dl>
+      </article>
+    </div>
+  </section>
+
+  <section class="layer">
+    <h2>gcloud commands</h2>
+    <p class="intro">Network commands follow one pattern: <code>gcloud compute &lt;object&gt; &lt;verb&gt; NAME --flags</code>. Find the object in the left column to know what you are touching. Words in CAPS are placeholders.</p>
+    <div class="tbl">
+      <table>
+        <thead><tr><th>Command group</th><th>Object it manages</th><th>Card above</th></tr></thead>
+        <tbody>
+          <tr><td><code>compute networks</code></td><td>VPC</td><td>VPC</td></tr>
+          <tr><td><code>compute networks subnets</code></td><td>Subnet</td><td>Subnet</td></tr>
+          <tr><td><code>compute networks peerings</code></td><td>One side of a VPC peering</td><td>VPC Network Peering</td></tr>
+          <tr><td><code>compute firewall-rules</code></td><td>VPC firewall rule</td><td>Firewall rule</td></tr>
+          <tr><td><code>compute network-firewall-policies</code></td><td>Network firewall policy</td><td>Firewall policies</td></tr>
+          <tr><td><code>compute routes</code></td><td>Static route</td><td>Routes</td></tr>
+          <tr><td><code>compute routers</code> / <code>routers nats</code></td><td>Cloud Router / Cloud NAT</td><td>Cloud Router, Cloud NAT</td></tr>
+          <tr><td><code>compute addresses</code></td><td>Reserved IP (internal or external)</td><td>IP addresses</td></tr>
+          <tr><td><code>compute forwarding-rules</code></td><td>LB front door, or PSC endpoint</td><td>Forwarding rule</td></tr>
+          <tr><td><code>compute service-attachments</code></td><td>PSC producer side</td><td>Private Service Connect</td></tr>
+          <tr><td><code>compute network-endpoint-groups</code></td><td>NEG: a list of backends (VM:port, PSC target, serverless…)</td><td>Backend service</td></tr>
+          <tr><td><code>compute backend-services</code> / <code>health-checks</code></td><td>Backend pool / health check</td><td>Backend service</td></tr>
+          <tr><td><code>compute target-http(s)-proxies</code> / <code>url-maps</code></td><td>Target proxy / URL map</td><td>Target proxy, URL map</td></tr>
+          <tr><td><code>network-management connectivity-tests</code></td><td>Path test</td><td>Checklist below</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <div class="cmds">
+      <div class="cmd-group">
+        <h3>VPC basics</h3>
+        <div class="cmd">
+          <p class="does">Creates a VPC with no subnets. Custom mode means you add subnets yourself.</p>
+          <div class="codebox"><pre>gcloud compute networks create vpc-main --subnet-mode=custom</pre><button type="button">Copy</button></div>
+        </div>
+        <div class="cmd">
+          <p class="does">Creates a regional subnet with its IP range.</p>
+          <div class="codebox"><pre>gcloud compute networks subnets create subnet-a \
+  --network=vpc-main --region=us-central1 --range=10.10.0.0/20 \
+  --enable-private-ip-google-access   <span class="c"># Private Google Access on</span></pre><button type="button">Copy</button></div>
+        </div>
+        <div class="cmd">
+          <p class="does">Creates a firewall rule: allow TCP 443 from anywhere to VMs with tag <code>web</code>.</p>
+          <div class="codebox"><pre>gcloud compute firewall-rules create allow-web-443 \
+  --network=vpc-main --direction=INGRESS --action=ALLOW \
+  --rules=tcp:443 --source-ranges=0.0.0.0/0 \
+  --target-tags=web --priority=1000</pre><button type="button">Copy</button></div>
+        </div>
+        <div class="cmd">
+          <p class="does">Shows the rules and routes in the VPC. Use these first when traffic fails.</p>
+          <div class="codebox"><pre>gcloud compute firewall-rules list --filter="network:vpc-main" \
+  --sort-by=priority
+gcloud compute routes list --filter="network:vpc-main"</pre><button type="button">Copy</button></div>
+        </div>
+        <div class="cmd">
+          <p class="does">Creates a Cloud Router, then Cloud NAT on it. VMs without external IP can now go out.</p>
+          <div class="codebox"><pre>gcloud compute routers create nat-router \
+  --network=vpc-main --region=us-central1
+gcloud compute routers nats create nat-1 \
+  --router=nat-router --region=us-central1 \
+  --nat-all-subnet-ip-ranges --auto-allocate-nat-external-ips</pre><button type="button">Copy</button></div>
+        </div>
+      </div>
+
+      <div class="cmd-group">
+        <h3>VPC Network Peering</h3>
+        <p>Each VPC makes its own half. The peering is ACTIVE only when both halves exist.</p>
+        <div class="cmd">
+          <p class="does"><span class="n">1</span><span class="side">VPC A</span>Creates A's half. Points at B's project and network.</p>
+          <div class="codebox"><pre>gcloud compute networks peerings create a-to-b \
+  --network=vpc-a \
+  --peer-project=PROJECT_B --peer-network=vpc-b \
+  --export-custom-routes --import-custom-routes   <span class="c"># optional: share static/BGP routes too</span></pre><button type="button">Copy</button></div>
+        </div>
+        <div class="cmd">
+          <p class="does"><span class="n">2</span><span class="side">VPC B</span>Creates B's half, pointing back at A.</p>
+          <div class="codebox"><pre>gcloud compute networks peerings create b-to-a \
+  --project=PROJECT_B --network=vpc-b \
+  --peer-project=PROJECT_A --peer-network=vpc-a</pre><button type="button">Copy</button></div>
+        </div>
+        <div class="cmd">
+          <p class="does"><span class="n">3</span>Shows state (ACTIVE or INACTIVE) and which routes are exported / imported.</p>
+          <div class="codebox"><pre>gcloud compute networks peerings list --network=vpc-a
+gcloud compute networks peerings list-routes a-to-b \
+  --network=vpc-a --region=us-central1 --direction=INCOMING</pre><button type="button">Copy</button></div>
+        </div>
+        <div class="cmd">
+          <p class="does"><span class="n">4</span>Opens the port. Peering does not do this for you.</p>
+          <div class="codebox"><pre>gcloud compute firewall-rules create allow-from-vpc-a \
+  --project=PROJECT_B --network=vpc-b --direction=INGRESS \
+  --action=ALLOW --rules=tcp:5433 --source-ranges=10.10.0.0/20</pre><button type="button">Copy</button></div>
+        </div>
+      </div>
+
+      <div class="cmd-group">
+        <h3>Private Service Connect</h3>
+        <p>Producer publishes a service behind an internal LB. Consumer makes an endpoint (a forwarding rule) in its own subnet.</p>
+        <div class="cmd">
+          <p class="does"><span class="n">1</span><span class="side">Producer</span>Creates a PSC NAT subnet. Consumer traffic gets source IPs from this range.</p>
+          <div class="codebox"><pre>gcloud compute networks subnets create psc-nat \
+  --network=producer-vpc --region=us-central1 \
+  --range=10.100.0.0/24 --purpose=PRIVATE_SERVICE_CONNECT</pre><button type="button">Copy</button></div>
+        </div>
+        <div class="cmd">
+          <p class="does"><span class="n">2</span><span class="side">Producer</span>Creates the service attachment. It publishes the internal LB's forwarding rule and says who may connect.</p>
+          <div class="codebox"><pre>gcloud compute service-attachments create my-svc \
+  --region=us-central1 \
+  --producer-forwarding-rule=ilb-fr \   <span class="c"># the internal LB front door</span>
+  --nat-subnets=psc-nat \
+  --connection-preference=ACCEPT_MANUAL \
+  --consumer-accept-list=CONSUMER_PROJECT=10   <span class="c"># project=connection limit</span></pre><button type="button">Copy</button></div>
+        </div>
+        <div class="cmd">
+          <p class="does"><span class="n">3</span><span class="side">Consumer</span>Reserves an internal IP in the consumer subnet for the endpoint.</p>
+          <div class="codebox"><pre>gcloud compute addresses create psc-ip \
+  --region=us-central1 --subnet=consumer-subnet --addresses=10.0.5.9</pre><button type="button">Copy</button></div>
+        </div>
+        <div class="cmd">
+          <p class="does"><span class="n">4</span><span class="side">Consumer</span>Creates the PSC endpoint. It is a forwarding rule whose target is the producer's service attachment.</p>
+          <div class="codebox"><pre>gcloud compute forwarding-rules create psc-endpoint \
+  --region=us-central1 --network=consumer-vpc --address=psc-ip \
+  --target-service-attachment=projects/PRODUCER_PROJECT/regions/us-central1/serviceAttachments/my-svc \
+  --allow-psc-global-access   <span class="c"># optional: reach it from other regions</span></pre><button type="button">Copy</button></div>
+        </div>
+        <div class="cmd">
+          <p class="does"><span class="n">5</span>Checks the link. Consumer side shows ACCEPTED or PENDING. Producer side lists connected endpoints.</p>
+          <div class="codebox"><pre>gcloud compute forwarding-rules describe psc-endpoint \
+  --region=us-central1 --format="value(pscConnectionStatus)"
+gcloud compute service-attachments describe my-svc \
+  --region=us-central1 --format="yaml(connectedEndpoints)"</pre><button type="button">Copy</button></div>
+        </div>
+      </div>
+
+      <div class="cmd-group">
+        <h3>Network endpoint groups (NEG)</h3>
+        <p>A NEG is a list of backends for a backend service. The <code>--network-endpoint-type</code> flag says what kind.</p>
+        <div class="cmd">
+          <p class="does">Creates a zonal NEG of VM IP:port pairs, then adds a VM to it.</p>
+          <div class="codebox"><pre>gcloud compute network-endpoint-groups create web-neg \
+  --zone=us-central1-a --network=vpc-main --subnet=subnet-a \
+  --network-endpoint-type=GCE_VM_IP_PORT --default-port=8080
+gcloud compute network-endpoint-groups update web-neg \
+  --zone=us-central1-a --add-endpoint="instance=vm-1,port=8080"</pre><button type="button">Copy</button></div>
+        </div>
+        <div class="cmd">
+          <p class="does">Creates a PSC NEG. A load balancer can then use a producer's service attachment as its backend.</p>
+          <div class="codebox"><pre>gcloud compute network-endpoint-groups create psc-neg \
+  --region=us-central1 --network-endpoint-type=PRIVATE_SERVICE_CONNECT \
+  --psc-target-service=projects/PRODUCER_PROJECT/regions/us-central1/serviceAttachments/my-svc \
+  --network=consumer-vpc --subnet=consumer-subnet</pre><button type="button">Copy</button></div>
+        </div>
+      </div>
+
+      <div class="cmd-group">
+        <h3>Debug a path</h3>
+        <div class="cmd">
+          <p class="does">Creates a connectivity test from a VM to an IP:port, then shows the result and the step that drops it.</p>
+          <div class="codebox"><pre>gcloud network-management connectivity-tests create vm1-to-db \
+  --source-instance=projects/PROJECT/zones/us-central1-a/instances/vm-1 \
+  --destination-ip-address=10.50.0.5 --destination-port=5433 --protocol=TCP
+gcloud network-management connectivity-tests describe vm1-to-db</pre><button type="button">Copy</button></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <div class="check">
+    <h3>Can VM A reach VM B? Check in this order</h3>
+    <ol>
+      <li><b>Route.</b> Is there a route to B's IP? Same VPC: yes. Peered: are the routes exported and imported?</li>
+      <li><b>Firewall policies.</b> Does an org, folder or network policy deny it first?</li>
+      <li><b>Ingress rule on B.</b> Does a rule allow A's range, tag or service account on that port? Does a deny rule with a lower number win?</li>
+      <li><b>Egress rule on A.</b> Default allows all. Check for a custom deny.</li>
+      <li><b>Internet only:</b> does the VM have an external IP, or Cloud NAT for its subnet?</li>
+      <li><b>On the VM.</b> Does the app listen on that port? Is the OS firewall open?</li>
+    </ol>
+    <p>Tool: <b>Network Intelligence Center → Connectivity Tests</b> runs these checks for you.</p>
+  </div>
+</div>
+
+<!-- ============================ AWS ============================ -->
+<div class="panel" id="aws" role="tabpanel" aria-labelledby="tab-aws" hidden>
+  <div class="lede">
+    <h2>Amazon Web Services</h2>
+    <p>A VPC is regional and owns a CIDR. Subnets live in one AZ. Each subnet has a route table and a NACL. Each network interface has security groups.</p>
+  </div>
+
+  <div class="figure">
+    <div class="scroll">
+      <svg viewBox="0 0 920 470" role="img" aria-label="AWS: a regional VPC with public and private subnets in two availability zones, NACLs on subnets, security groups on instances, route tables, internet gateway, NAT gateway, transit gateway, peering and endpoints">
+        <defs>
+          <marker id="arA" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="arrowhead" d="M0,0 L10,5 L0,10 z"/></marker>
+        </defs>
+        <rect class="b-outer" x="10" y="10" width="700" height="452" rx="12"/>
+        <text class="t-s" x="24" y="29">Region us-east-1</text>
+
+        <rect class="b-vpc" x="26" y="50" width="668" height="400" rx="10"/>
+        <text class="t-h t-acc" x="42" y="72">VPC  10.0.0.0/16  ·  regional  ·  owns a CIDR</text>
+
+        <rect class="b-ext" x="290" y="22" width="140" height="28" rx="6" style="stroke:var(--aws)"/>
+        <text class="t-h" x="360" y="41" text-anchor="middle">Internet Gateway</text>
+
+        <!-- AZ a -->
+        <rect class="b-az" x="42" y="84" width="312" height="356" rx="8"/>
+        <text class="t-s" x="54" y="100">AZ us-east-1a</text>
+        <rect class="b-nacl" x="50" y="106" width="296" height="156" rx="8"/>
+        <rect class="b-sub-aws" x="56" y="112" width="284" height="144" rx="6"/>
+        <text class="t-h" x="68" y="131">Public subnet</text><text class="t-m" x="164" y="131">10.0.1.0/24</text>
+        <rect class="b-vm" x="68" y="146" width="118" height="50" rx="5"/>
+        <text class="t-h" x="127" y="167" text-anchor="middle">NAT Gateway</text>
+        <text class="t-s" x="127" y="184" text-anchor="middle">has an Elastic IP</text>
+        <rect class="b-sg" x="202" y="140" width="126" height="62" rx="7"/>
+        <rect class="b-vm" x="208" y="146" width="114" height="50" rx="5"/>
+        <text class="t-h" x="265" y="167" text-anchor="middle">EC2 web</text>
+        <text class="t-s" x="265" y="184" text-anchor="middle">ENI + public IP</text>
+        <rect class="b-rt" x="68" y="212" width="260" height="32" rx="5"/>
+        <text class="t-m" x="78" y="232">RT: 0.0.0.0/0 → igw</text><text class="t-s" x="232" y="232">= "public"</text>
+
+        <rect class="b-nacl" x="50" y="274" width="296" height="158" rx="8"/>
+        <rect class="b-sub-priv" x="56" y="280" width="284" height="146" rx="6"/>
+        <text class="t-h" x="68" y="299">Private subnet</text><text class="t-m" x="170" y="299">10.0.11.0/24</text>
+        <rect class="b-sg" x="62" y="310" width="126" height="62" rx="7"/>
+        <rect class="b-vm" x="68" y="316" width="114" height="50" rx="5"/>
+        <text class="t-h" x="125" y="337" text-anchor="middle">EC2 app</text>
+        <text class="t-s" x="125" y="354" text-anchor="middle">private IP only</text>
+        <rect class="b-sg" x="202" y="310" width="126" height="62" rx="7"/>
+        <rect class="b-vm" x="208" y="316" width="114" height="50" rx="5"/>
+        <text class="t-h" x="265" y="337" text-anchor="middle">RDS</text>
+        <text class="t-s" x="265" y="354" text-anchor="middle">has its own SG</text>
+        <rect class="b-rt" x="68" y="384" width="260" height="32" rx="5"/>
+        <text class="t-m" x="78" y="404">RT: 0.0.0.0/0 → nat</text><text class="t-s" x="232" y="404">= "private"</text>
+
+        <!-- AZ b -->
+        <rect class="b-az" x="366" y="84" width="312" height="356" rx="8"/>
+        <text class="t-s" x="378" y="100">AZ us-east-1b</text>
+        <rect class="b-nacl" x="374" y="106" width="296" height="156" rx="8"/>
+        <rect class="b-sub-aws" x="380" y="112" width="284" height="144" rx="6"/>
+        <text class="t-h" x="392" y="131">Public subnet</text><text class="t-m" x="488" y="131">10.0.2.0/24</text>
+        <rect class="b-sg" x="386" y="140" width="126" height="62" rx="7"/>
+        <rect class="b-vm" x="392" y="146" width="114" height="50" rx="5"/>
+        <text class="t-h" x="449" y="167" text-anchor="middle">ALB node</text>
+        <text class="t-s" x="449" y="184" text-anchor="middle">ENI + SG</text>
+        <text class="t-s" x="588" y="165" text-anchor="middle">A subnet lives</text>
+        <text class="t-s" x="588" y="180" text-anchor="middle">in one AZ only</text>
+        <rect class="b-rt" x="392" y="212" width="260" height="32" rx="5"/>
+        <text class="t-m" x="402" y="232">RT: 0.0.0.0/0 → igw</text>
+
+        <rect class="b-nacl" x="374" y="274" width="296" height="158" rx="8"/>
+        <rect class="b-sub-priv" x="380" y="280" width="284" height="146" rx="6"/>
+        <text class="t-h" x="392" y="299">Private subnet</text><text class="t-m" x="494" y="299">10.0.12.0/24</text>
+        <rect class="b-sg" x="386" y="310" width="126" height="62" rx="7"/>
+        <rect class="b-vm" x="392" y="316" width="114" height="50" rx="5"/>
+        <text class="t-h" x="449" y="337" text-anchor="middle">EC2 app-2</text>
+        <text class="t-s" x="449" y="354" text-anchor="middle">private IP only</text>
+        <rect class="b-rt" x="392" y="384" width="260" height="32" rx="5"/>
+        <text class="t-m" x="402" y="404">RT: 0.0.0.0/0 → nat</text>
+
+        <!-- right column -->
+        <rect class="b-ext" x="730" y="16" width="176" height="40" rx="20"/>
+        <text class="t-h" x="818" y="41" text-anchor="middle">Internet</text>
+        <line class="ln" x1="432" y1="36" x2="728" y2="36" marker-start="url(#arA)" marker-end="url(#arA)"/>
+
+        <rect class="b-key" x="730" y="120" width="176" height="84" rx="6"/>
+        <text class="t-h" x="818" y="141" text-anchor="middle">Transit Gateway</text>
+        <text class="t-s" x="818" y="158" text-anchor="middle">regional hub router</text>
+        <text class="t-s" x="818" y="174" text-anchor="middle">VPC B · VPC C · VPN · DX</text>
+        <text class="t-s" x="818" y="190" text-anchor="middle">transitive, own route tables</text>
+        <line class="ln" x1="698" y1="162" x2="728" y2="162" marker-start="url(#arA)" marker-end="url(#arA)"/>
+
+        <rect class="b-net" x="730" y="240" width="176" height="64" rx="6"/>
+        <text class="t-h" x="818" y="260" text-anchor="middle">VPC D (peered)</text>
+        <text class="t-m" x="818" y="277" text-anchor="middle">10.1.0.0/16</text>
+        <text class="t-s" x="818" y="294" text-anchor="middle">1 to 1, not transitive</text>
+        <line class="ln" x1="698" y1="272" x2="728" y2="272" marker-start="url(#arA)" marker-end="url(#arA)"/>
+
+        <rect class="b-net" x="730" y="340" width="176" height="64" rx="6"/>
+        <text class="t-h" x="818" y="360" text-anchor="middle">VPC endpoint</text>
+        <text class="t-s" x="818" y="377" text-anchor="middle">S3 or a PrivateLink service</text>
+        <text class="t-s" x="818" y="394" text-anchor="middle">private, no internet</text>
+        <line class="ln" x1="698" y1="372" x2="728" y2="372" marker-end="url(#arA)"/>
+      </svg>
+    </div>
+    <div class="legend">
+      <span><i class="sw" style="border-color:var(--aws);background:var(--aws-tint)"></i>VPC (regional)</span>
+      <span><i class="sw" style="border-color:var(--deny);border-style:dashed"></i>NACL: on the subnet edge</span>
+      <span><i class="sw" style="border-color:var(--allow);border-style:dashed"></i>Security group: on the ENI</span>
+      <span><i class="sw" style="border-color:var(--route);background:var(--route-tint)"></i>Route table (per subnet)</span>
+      <span><i class="sw" style="border-color:var(--aws);background:var(--aws-tint2)"></i>Public subnet</span>
+      <span><i class="sw" style="border-color:var(--muted);background:var(--soft)"></i>Private subnet</span>
+    </div>
+  </div>
+
+  <section class="layer">
+    <h2>Network and addresses</h2>
+    <div class="cards">
+      <article class="card">
+        <h3>VPC</h3>
+        <p class="what">A private network in one region. It owns a CIDR block, and subnets take ranges from it.</p>
+        <dl class="meta"><dt>Lives in</dt><dd>One region, one account</dd><dt>CIDR</dt><dd>/16 to /28. You can add secondary CIDRs.</dd><dt>GCP ≈</dt><dd class="eq">VPC (but GCP VPC is global)</dd></dl>
+        <ul>
+          <li>Each VPC gets a default route table, NACL and security group.</li>
+          <li>A second region needs a second VPC, joined by peering or TGW.</li>
+        </ul>
+      </article>
+      <article class="card">
+        <h3>Subnet</h3>
+        <p class="what">A slice of the VPC CIDR in <b>one AZ</b>.</p>
+        <dl class="meta"><dt>Lives in</dt><dd>One AZ</dd><dt>Has</dt><dd>One route table, one NACL</dd><dt>GCP ≈</dt><dd class="eq">Subnet (but GCP subnet is regional)</dd></dl>
+        <ul>
+          <li><b>"Public" only means</b> its route table sends <code>0.0.0.0/0</code> to an IGW. Nothing else.</li>
+          <li>AWS keeps 5 IPs in each subnet (first 4 and the last).</li>
+          <li>For high availability, make one subnet per AZ.</li>
+        </ul>
+      </article>
+      <article class="card key">
+        <h3>ENI (network interface) <span class="badge">Where SGs attach</span></h3>
+        <p class="what">A virtual network card. It has a private IP, maybe a public IP, and its security groups.</p>
+        <dl class="meta"><dt>Lives in</dt><dd>One subnet</dd><dt>Used by</dt><dd>EC2, RDS, LB nodes, Lambda in VPC, interface endpoints, EKS pods</dd><dt>GCP ≈</dt><dd class="eq">VM network interface (nic0)</dd></dl>
+        <ul>
+          <li>When you "add an SG to an instance", you add it to the instance's ENI.</li>
+        </ul>
+      </article>
+      <article class="card">
+        <h3>IP addresses</h3>
+        <p class="what">Private IP from the subnet. Public IP is optional.</p>
+        <dl class="meta"><dt>Public IP</dt><dd>Auto-assigned. Changes on stop / start.</dd><dt>Elastic IP</dt><dd>Static public IP you own and attach to an ENI</dd><dt>GCP ≈</dt><dd class="eq">Ephemeral / static external IP</dd></dl>
+        <ul><li>A public IP does nothing without an IGW route in the subnet.</li></ul>
+      </article>
+    </div>
+  </section>
+
+  <section class="layer">
+    <h2>Routing and internet</h2>
+    <div class="cards">
+      <article class="card">
+        <h3>Route table</h3>
+        <p class="what">Rules that say where a packet goes next, by destination range.</p>
+        <dl class="meta"><dt>Attached to</dt><dd>Subnets. One table per subnet; one table can serve many subnets.</dd><dt>Targets</dt><dd><code>local</code>, <code>igw-</code>, <code>nat-</code>, <code>pcx-</code> (peering), <code>tgw-</code>, <code>vpce-</code></dd><dt>GCP ≈</dt><dd class="eq">VPC routes (but GCP has one table for the VPC)</dd></dl>
+        <ul>
+          <li>The <code>local</code> route (VPC CIDR) is always there. You cannot remove it.</li>
+          <li>A subnet with no table of its own uses the <b>main</b> route table.</li>
+          <li>Longest prefix wins.</li>
+        </ul>
+      </article>
+      <article class="card">
+        <h3>Internet Gateway (IGW)</h3>
+        <p class="what">The door between the VPC and the internet. Works both ways.</p>
+        <dl class="meta"><dt>Attached to</dt><dd>The VPC (one per VPC)</dd><dt>GCP ≈</dt><dd class="eq">default-internet-gateway (implicit)</dd></dl>
+        <ul><li>Needs three things: the IGW, a route to it, and a public IP on the ENI.</li></ul>
+      </article>
+      <article class="card">
+        <h3>NAT Gateway</h3>
+        <p class="what">Lets private-subnet instances go out to the internet. Nobody can come in.</p>
+        <dl class="meta"><dt>Lives in</dt><dd>A <b>public</b> subnet, in one AZ</dd><dt>Used by</dt><dd>Private subnets: <code>0.0.0.0/0 → nat-…</code></dd><dt>GCP ≈</dt><dd class="eq">Cloud NAT</dd></dl>
+        <ul>
+          <li>Put one per AZ. If its AZ fails, other AZs lose internet.</li>
+          <li>It costs money per hour and per GB.</li>
+        </ul>
+      </article>
+      <article class="card">
+        <h3>VPC endpoints</h3>
+        <p class="what">Reach AWS services or PrivateLink services without the internet.</p>
+        <dl class="meta"><dt>Gateway endpoint</dt><dd>S3 and DynamoDB only. A route table entry. Free.</dd><dt>Interface endpoint</dt><dd>An ENI with a private IP and an SG, in your subnet</dd><dt>GCP ≈</dt><dd class="eq">Private Google Access / PSC</dd></dl>
+      </article>
+    </div>
+  </section>
+
+  <section class="layer">
+    <h2>Traffic filtering</h2>
+    <div class="callout"><p><strong>Two layers.</strong> A packet passes the subnet's NACL first, then the ENI's security group. Both must allow it. On the way back, the NACL checks it again; the security group does not.</p></div>
+    <div class="cards">
+      <article class="card key">
+        <h3>Security group (SG) <span class="badge">Often confused</span></h3>
+        <p class="what">A stateful firewall on a network interface. You write <b>allow</b> rules only.</p>
+        <dl class="meta"><dt>Attached to</dt><dd>ENI (so: instance, RDS, LB, Lambda, endpoint)</dd><dt>Belongs to</dt><dd>One VPC</dd><dt>GCP ≈</dt><dd class="eq">Firewall rule targeted by tag</dd></dl>
+        <ul>
+          <li>Stateful: if a request is allowed in, the reply goes out by itself.</li>
+          <li>No deny rules. Anything not allowed is dropped.</li>
+          <li>Default: no inbound, all outbound.</li>
+          <li>Source can be another SG: "allow 5432 from sg-app". Better than IPs.</li>
+          <li>All rules are checked. Order does not matter.</li>
+        </ul>
+      </article>
+      <article class="card key">
+        <h3>Network ACL (NACL) <span class="badge">Often confused</span></h3>
+        <p class="what">A stateless firewall on the edge of a subnet. Allow and deny rules, in number order.</p>
+        <dl class="meta"><dt>Attached to</dt><dd>Subnet (one NACL per subnet)</dd><dt>Belongs to</dt><dd>One VPC</dd><dt>GCP ≈</dt><dd class="eq">None. Closest: a deny firewall rule.</dd></dl>
+        <ul>
+          <li><b>Stateless:</b> reply traffic is checked again. Allow ephemeral ports <code>1024-65535</code> back out.</li>
+          <li>Rules run from lowest number. First match wins, then it stops.</li>
+          <li>Default NACL allows all. A new custom NACL denies all.</li>
+          <li>Good for "block this CIDR for the whole subnet". Most teams leave it open and use SGs.</li>
+        </ul>
+      </article>
+    </div>
+  </section>
+
+  <section class="layer">
+    <h2>Load balancing</h2>
+    <div class="flow">
+      <h3>Request path through an Application Load Balancer</h3>
+      <div class="chain">
+        <div class="step"><b>Client</b><span>resolves LB DNS name</span></div><span class="arrow">→</span>
+        <div class="step"><b>LB nodes</b><span>ENIs in each AZ, with SG</span></div><span class="arrow">→</span>
+        <div class="step hl"><b>Listener</b><span>protocol + port, cert</span></div><span class="arrow">→</span>
+        <div class="step"><b>Listener rules</b><span>host / path → group</span></div><span class="arrow">→</span>
+        <div class="step"><b>Target group</b><span>health check</span></div><span class="arrow">→</span>
+        <div class="step"><b>Targets</b><span>EC2, IP, Lambda</span></div>
+      </div>
+      <p class="note">NLB is L4: listener → target group, no host / path rules. NLB gives a static IP per AZ. ALB gives only a DNS name.</p>
+    </div>
+    <div class="cards">
+      <article class="card">
+        <h3>Load balancer (ALB / NLB)</h3>
+        <p class="what">ALB is HTTP (L7). NLB is TCP / UDP / TLS (L4). Both put nodes in the subnets you pick.</p>
+        <dl class="meta"><dt>Lives in</dt><dd>Region, with nodes in 2+ AZ subnets</dd><dt>Has SG?</dt><dd>ALB yes. NLB optional.</dd><dt>GCP ≈</dt><dd class="eq">Forwarding rule + proxy + backend service</dd></dl>
+      </article>
+      <article class="card">
+        <h3>Listener</h3>
+        <p class="what">A process on the LB that waits on a protocol and port, for example HTTPS:443.</p>
+        <dl class="meta"><dt>Attached to</dt><dd>One load balancer</dd><dt>GCP ≈</dt><dd class="eq">Forwarding rule (+ target proxy)</dd></dl>
+      </article>
+      <article class="card">
+        <h3>Target group</h3>
+        <p class="what">The set of backends and the health check for them.</p>
+        <dl class="meta"><dt>Targets</dt><dd>Instances, IPs, Lambda, or an ALB</dd><dt>GCP ≈</dt><dd class="eq">Backend service + instance group / NEG</dd></dl>
+        <ul><li>Target SG must allow traffic from the LB's SG.</li></ul>
+      </article>
+    </div>
+  </section>
+
+  <section class="layer">
+    <h2>Connecting networks</h2>
+    <div class="flow">
+      <h3>PrivateLink (consumer reaches a provider's service)</h3>
+      <div class="chain">
+        <div class="step"><b>Consumer EC2</b><span>calls endpoint DNS</span></div><span class="arrow">→</span>
+        <div class="step hl"><b>Interface endpoint</b><span>ENI + private IP + SG</span></div><span class="arrow">→</span>
+        <div class="step"><b>Endpoint service</b><span>in provider account</span></div><span class="arrow">→</span>
+        <div class="step"><b>NLB</b><span>provider side</span></div><span class="arrow">→</span>
+        <div class="step"><b>Provider targets</b><span>the service</span></div>
+      </div>
+      <p class="note">One direction only. Only the one service is exposed. CIDRs may overlap.</p>
+    </div>
+    <div class="cards">
+      <article class="card">
+        <h3>VPC peering</h3>
+        <p class="what">Joins two VPCs so they talk on private IPs. Can cross accounts and regions.</p>
+        <dl class="meta"><dt>Scope</dt><dd>VPC to VPC, 1 to 1</dd><dt>Routes</dt><dd><b>You</b> add <code>peer CIDR → pcx-…</code> in route tables on <b>both</b> sides</dd><dt>GCP ≈</dt><dd class="eq">VPC Network Peering</dd></dl>
+        <ul>
+          <li><b>Not transitive.</b> A–B and B–C does not give A–C.</li>
+          <li>CIDRs must not overlap.</li>
+          <li>SGs on each side must still allow the peer's CIDR (or peer SG, same region).</li>
+          <li>Owner of the other VPC must accept the request.</li>
+        </ul>
+      </article>
+      <article class="card key">
+        <h3>Transit Gateway (TGW) <span class="badge">Hub</span></h3>
+        <p class="what">A regional router that many VPCs, VPNs and Direct Connect attach to. Traffic is transitive through it.</p>
+        <dl class="meta"><dt>Lives in</dt><dd>A region. Peer TGWs for multi-region.</dd><dt>Attaches</dt><dd>VPCs (via an ENI per AZ subnet), VPN, DX gateway</dd><dt>GCP ≈</dt><dd class="eq">Network Connectivity Center</dd></dl>
+        <ul>
+          <li>Two route tables to fix: the VPC subnet RT (<code>→ tgw-…</code>) and the TGW route table.</li>
+          <li>Use it when you have more than a few VPCs. Peering every pair does not scale.</li>
+          <li>Costs per attachment-hour and per GB.</li>
+        </ul>
+      </article>
+      <article class="card">
+        <h3>PrivateLink</h3>
+        <p class="what">Reach one service in another VPC through an interface endpoint in your own subnet.</p>
+        <dl class="meta"><dt>Consumer side</dt><dd>Interface endpoint (ENI + SG)</dd><dt>Provider side</dt><dd>Endpoint service on an NLB</dd><dt>GCP ≈</dt><dd class="eq">Private Service Connect</dd></dl>
+      </article>
+      <article class="card">
+        <h3>Site-to-Site VPN / Direct Connect</h3>
+        <p class="what">Links the VPC to on-prem. VPN goes over the internet (IPsec). Direct Connect is a private line.</p>
+        <dl class="meta"><dt>Ends on</dt><dd>Virtual private gateway (one VPC) or TGW (many)</dd><dt>GCP ≈</dt><dd class="eq">Cloud VPN / Interconnect</dd></dl>
+      </article>
+    </div>
+  </section>
+
+  <section class="layer">
+    <h2>AWS CLI commands</h2>
+    <p class="intro">Almost all network commands are under <code>aws ec2</code>. The verb comes first: <code>create-vpc</code>, <code>describe-route-tables</code>, <code>authorize-security-group-ingress</code>. IDs like <code>vpc-…</code>, <code>rtb-…</code>, <code>pcx-…</code> come from the output of earlier commands.</p>
+    <div class="cmds">
+      <div class="cmd-group">
+        <h3>VPC basics</h3>
+        <div class="cmd">
+          <p class="does">Creates a VPC with its CIDR, then a subnet in one AZ.</p>
+          <div class="codebox"><pre>aws ec2 create-vpc --cidr-block 10.0.0.0/16
+aws ec2 create-subnet --vpc-id VPC_ID \
+  --cidr-block 10.0.1.0/24 --availability-zone us-east-1a</pre><button type="button">Copy</button></div>
+        </div>
+        <div class="cmd">
+          <p class="does">Makes a subnet public: create and attach an IGW, then add the default route to it.</p>
+          <div class="codebox"><pre>aws ec2 create-internet-gateway
+aws ec2 attach-internet-gateway --internet-gateway-id IGW_ID --vpc-id VPC_ID
+aws ec2 create-route --route-table-id RTB_ID \
+  --destination-cidr-block 0.0.0.0/0 --gateway-id IGW_ID</pre><button type="button">Copy</button></div>
+        </div>
+        <div class="cmd">
+          <p class="does">Creates a NAT Gateway in a public subnet, then points a private subnet's route table at it.</p>
+          <div class="codebox"><pre>aws ec2 allocate-address --domain vpc            <span class="c"># Elastic IP for the NAT</span>
+aws ec2 create-nat-gateway --subnet-id PUBLIC_SUBNET_ID --allocation-id EIPALLOC_ID
+aws ec2 create-route --route-table-id PRIVATE_RTB_ID \
+  --destination-cidr-block 0.0.0.0/0 --nat-gateway-id NAT_ID</pre><button type="button">Copy</button></div>
+        </div>
+      </div>
+
+      <div class="cmd-group">
+        <h3>Security group and NACL</h3>
+        <div class="cmd">
+          <p class="does"><span class="side">SG</span>Creates an SG, then allows 5432 only from instances that carry the app SG.</p>
+          <div class="codebox"><pre>aws ec2 create-security-group --group-name db-sg \
+  --description "db access" --vpc-id VPC_ID
+aws ec2 authorize-security-group-ingress --group-id DB_SG_ID \
+  --protocol tcp --port 5432 --source-group APP_SG_ID</pre><button type="button">Copy</button></div>
+        </div>
+        <div class="cmd">
+          <p class="does"><span class="side">NACL</span>Allows 5432 in from the peer range, and the reply out on ephemeral ports. NACL needs both.</p>
+          <div class="codebox"><pre>aws ec2 create-network-acl-entry --network-acl-id ACL_ID --ingress \
+  --rule-number 100 --protocol tcp --port-range From=5432,To=5432 \
+  --cidr-block 10.1.0.0/16 --rule-action allow
+aws ec2 create-network-acl-entry --network-acl-id ACL_ID --egress \
+  --rule-number 100 --protocol tcp --port-range From=1024,To=65535 \
+  --cidr-block 10.1.0.0/16 --rule-action allow</pre><button type="button">Copy</button></div>
+        </div>
+      </div>
+
+      <div class="cmd-group">
+        <h3>VPC peering</h3>
+        <p>One side requests, the other side accepts. Then both sides add routes.</p>
+        <div class="cmd">
+          <p class="does"><span class="n">1</span><span class="side">VPC A</span>Requests a peering to VPC B (can be another account or region).</p>
+          <div class="codebox"><pre>aws ec2 create-vpc-peering-connection --vpc-id VPC_A_ID \
+  --peer-vpc-id VPC_B_ID --peer-owner-id ACCOUNT_B --peer-region us-west-2</pre><button type="button">Copy</button></div>
+        </div>
+        <div class="cmd">
+          <p class="does"><span class="n">2</span><span class="side">VPC B</span>Accepts it. Run in B's account and region.</p>
+          <div class="codebox"><pre>aws ec2 accept-vpc-peering-connection --vpc-peering-connection-id PCX_ID</pre><button type="button">Copy</button></div>
+        </div>
+        <div class="cmd">
+          <p class="does"><span class="n">3</span><span class="side">Both</span>Adds routes. Without these, the peering is active but no traffic flows.</p>
+          <div class="codebox"><pre>aws ec2 create-route --route-table-id RTB_A_ID \
+  --destination-cidr-block 10.1.0.0/16 --vpc-peering-connection-id PCX_ID
+aws ec2 create-route --route-table-id RTB_B_ID \
+  --destination-cidr-block 10.0.0.0/16 --vpc-peering-connection-id PCX_ID</pre><button type="button">Copy</button></div>
+        </div>
+        <div class="cmd">
+          <p class="does"><span class="n">4</span>Shows peering state (pending-acceptance, active…).</p>
+          <div class="codebox"><pre>aws ec2 describe-vpc-peering-connections \
+  --vpc-peering-connection-ids PCX_ID --query "VpcPeeringConnections[].Status"</pre><button type="button">Copy</button></div>
+        </div>
+      </div>
+
+      <div class="cmd-group">
+        <h3>PrivateLink (AWS version of PSC)</h3>
+        <div class="cmd">
+          <p class="does"><span class="n">1</span><span class="side">Provider</span>Creates an endpoint service on an NLB. Like a PSC service attachment.</p>
+          <div class="codebox"><pre>aws ec2 create-vpc-endpoint-service-configuration \
+  --network-load-balancer-arns NLB_ARN --acceptance-required</pre><button type="button">Copy</button></div>
+        </div>
+        <div class="cmd">
+          <p class="does"><span class="n">2</span><span class="side">Provider</span>Allows a consumer account. Like the PSC consumer accept list.</p>
+          <div class="codebox"><pre>aws ec2 modify-vpc-endpoint-service-permissions --service-id VPCE_SVC_ID \
+  --add-allowed-principals arn:aws:iam::CONSUMER_ACCOUNT:root</pre><button type="button">Copy</button></div>
+        </div>
+        <div class="cmd">
+          <p class="does"><span class="n">3</span><span class="side">Consumer</span>Creates an interface endpoint (ENIs + SG in your subnets). Like a PSC endpoint.</p>
+          <div class="codebox"><pre>aws ec2 create-vpc-endpoint --vpc-endpoint-type Interface \
+  --vpc-id VPC_ID --service-name com.amazonaws.vpce.us-east-1.VPCE_SVC_ID \
+  --subnet-ids SUBNET_A SUBNET_B --security-group-ids SG_ID</pre><button type="button">Copy</button></div>
+        </div>
+        <div class="cmd">
+          <p class="does"><span class="n">4</span><span class="side">Provider</span>Accepts the pending connection.</p>
+          <div class="codebox"><pre>aws ec2 accept-vpc-endpoint-connections \
+  --service-id VPCE_SVC_ID --vpc-endpoint-ids VPCE_ID</pre><button type="button">Copy</button></div>
+        </div>
+        <div class="cmd">
+          <p class="does">Creates a gateway endpoint for S3. It only adds a route-table entry.</p>
+          <div class="codebox"><pre>aws ec2 create-vpc-endpoint --vpc-endpoint-type Gateway --vpc-id VPC_ID \
+  --service-name com.amazonaws.us-east-1.s3 --route-table-ids RTB_ID</pre><button type="button">Copy</button></div>
+        </div>
+      </div>
+
+      <div class="cmd-group">
+        <h3>Transit Gateway</h3>
+        <div class="cmd">
+          <p class="does">Creates a TGW, attaches a VPC (one subnet per AZ), and routes the VPC's traffic to it.</p>
+          <div class="codebox"><pre>aws ec2 create-transit-gateway --description "hub"
+aws ec2 create-transit-gateway-vpc-attachment --transit-gateway-id TGW_ID \
+  --vpc-id VPC_ID --subnet-ids SUBNET_A SUBNET_B
+aws ec2 create-route --route-table-id RTB_ID \
+  --destination-cidr-block 10.0.0.0/8 --transit-gateway-id TGW_ID</pre><button type="button">Copy</button></div>
+        </div>
+      </div>
+
+      <div class="cmd-group">
+        <h3>Debug a path</h3>
+        <div class="cmd">
+          <p class="does">Reachability Analyzer: defines a path, runs it, and shows the blocking part (SG, NACL, route).</p>
+          <div class="codebox"><pre>aws ec2 create-network-insights-path --source INSTANCE_A_ID \
+  --destination INSTANCE_B_ID --protocol tcp --destination-port 5433
+aws ec2 start-network-insights-analysis --network-insights-path-id NIP_ID
+aws ec2 describe-network-insights-analyses --network-insights-analysis-ids NIA_ID</pre><button type="button">Copy</button></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <div class="check">
+    <h3>Can instance A reach instance B? Check in this order</h3>
+    <ol>
+      <li><b>A's route table.</b> Is there a route to B's IP? (<code>local</code>, <code>pcx-</code>, <code>tgw-</code>)</li>
+      <li><b>B's route table.</b> Is there a route back to A? Peering and TGW need both sides.</li>
+      <li><b>TGW route table</b>, if you use TGW. Is each VPC attachment associated and propagated?</li>
+      <li><b>A's NACL.</b> Outbound to B's port. Inbound for the reply on <code>1024-65535</code>.</li>
+      <li><b>B's NACL.</b> Inbound on the port. Outbound for the reply on <code>1024-65535</code>.</li>
+      <li><b>B's security group.</b> Inbound allows A's CIDR or A's SG on that port.</li>
+      <li><b>A's security group.</b> Outbound allows it (default allows all).</li>
+      <li><b>On the instance.</b> Does the app listen on that port? Is the OS firewall open?</li>
+    </ol>
+    <p>Tools: <b>VPC Reachability Analyzer</b> runs these checks. <b>VPC Flow Logs</b> show ACCEPT / REJECT per packet flow.</p>
+  </div>
+</div>
+
+<!-- ============================ SHARED ============================ -->
+<section class="shared" aria-label="GCP and AWS side by side">
+  <div class="lede">
+    <h2>Side by side</h2>
+    <p>Same idea, different name or different scope. Use this table to translate.</p>
+  </div>
+
+  <div class="tbl">
+    <table>
+      <thead><tr><th>Concept</th><th class="g">GCP</th><th class="a">AWS</th></tr></thead>
+      <tbody>
+        <tr><th>Network</th><td>VPC, <b>global</b></td><td>VPC, <b>regional</b></td></tr>
+        <tr><th>Who owns the IP range</th><td>Subnets only</td><td>VPC CIDR; subnets carve from it</td></tr>
+        <tr><th>Subnet scope</th><td>Region (all zones)</td><td>One AZ</td></tr>
+        <tr><th>Route table</th><td>One for the whole VPC</td><td>One per subnet</td></tr>
+        <tr><th>Instance firewall</th><td>Firewall rules on the VPC, target by tag / SA</td><td>Security group on the ENI</td></tr>
+        <tr><th>Subnet firewall</th><td>None</td><td>NACL</td></tr>
+        <tr><th>Internet in and out</th><td>Default route + external IP</td><td>IGW + route + public IP</td></tr>
+        <tr><th>Outbound only</th><td>Cloud NAT</td><td>NAT Gateway</td></tr>
+        <tr><th>Static public IP</th><td>Static external IP</td><td>Elastic IP</td></tr>
+        <tr><th>Network card</th><td>Network interface (nic0)</td><td>ENI</td></tr>
+        <tr><th>LB front door</th><td><b>Forwarding rule</b></td><td>Listener + LB DNS / IP</td></tr>
+        <tr><th>LB backend pool</th><td>Backend service + MIG / NEG</td><td>Target group</td></tr>
+        <tr><th>VPC to VPC, 1 to 1</th><td>VPC Network Peering</td><td>VPC peering</td></tr>
+        <tr><th>Hub for many networks</th><td>Network Connectivity Center</td><td>Transit Gateway</td></tr>
+        <tr><th>Share one service privately</th><td>Private Service Connect</td><td>PrivateLink</td></tr>
+        <tr><th>Cloud APIs with no internet</th><td>Private Google Access</td><td>Gateway / interface endpoints</td></tr>
+        <tr><th>On-prem link</th><td>Cloud VPN / Interconnect + Cloud Router</td><td>Site-to-Site VPN / Direct Connect</td></tr>
+        <tr><th>Share network across projects / accounts</th><td>Shared VPC</td><td>Subnet sharing (AWS RAM)</td></tr>
+        <tr><th>Path test tool</th><td>Connectivity Tests</td><td>Reachability Analyzer</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <h3 class="sub-h">Who filters traffic</h3>
+  <div class="tbl">
+    <table>
+      <thead><tr><th></th><th class="g">GCP firewall rule</th><th class="a">AWS security group</th><th class="a">AWS NACL</th></tr></thead>
+      <tbody>
+        <tr><th>Attached to</th><td>VPC; picks VMs by tag, SA or all</td><td>ENI (instance, RDS, LB…)</td><td>Subnet</td></tr>
+        <tr><th>Stateful</th><td class="yes">Yes</td><td class="yes">Yes</td><td class="no">No</td></tr>
+        <tr><th>Rule types</th><td>Allow and deny</td><td>Allow only</td><td>Allow and deny</td></tr>
+        <tr><th>Order</th><td>Priority number, lowest wins; deny wins a tie</td><td>No order; any allow is enough</td><td>Rule number, lowest first; first match stops</td></tr>
+        <tr><th>Default</th><td>Deny in, allow out</td><td>Deny in, allow out</td><td>Default NACL: allow all. New NACL: deny all.</td></tr>
+        <tr><th>Source can be</th><td>CIDR, tag, service account</td><td>CIDR, another SG, prefix list</td><td>CIDR only</td></tr>
+        <tr><th>Reply traffic</th><td>Allowed for you</td><td>Allowed for you</td><td>Open <code>1024-65535</code> yourself</td></tr>
+        <tr><th>How many apply</th><td>All matching rules + policies</td><td>Up to 5 SGs per ENI (default)</td><td>Exactly 1 per subnet</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <h3 class="sub-h">Ways to connect networks</h3>
+  <div class="tbl">
+    <table>
+      <thead><tr><th></th><th>Peering</th><th>Hub (TGW / NCC)</th><th>PSC / PrivateLink</th><th>VPN / Interconnect / DX</th></tr></thead>
+      <tbody>
+        <tr><th>Shares</th><td>Whole networks</td><td>Whole networks</td><td>One service</td><td>Whole networks</td></tr>
+        <tr><th>Direction</th><td>Both ways</td><td>Both ways</td><td>Consumer → producer only</td><td>Both ways</td></tr>
+        <tr><th>Transitive</th><td class="no">No</td><td class="yes">Yes</td><td>Not relevant</td><td>Through the hub only</td></tr>
+        <tr><th>Overlapping CIDRs</th><td class="no">Not allowed</td><td class="no">Not allowed</td><td class="yes">Allowed</td><td class="no">Not allowed</td></tr>
+        <tr><th>Use when</th><td>2 or 3 VPCs</td><td>Many VPCs + on-prem</td><td>SaaS, managed DB, cross-tenant</td><td>Data center or other cloud</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <h3 class="sub-h">Things that trip people up</h3>
+  <ul class="gotchas">
+    <li><b>Forwarding rule is not routing</b>In GCP it is the LB's IP:port front door. Routes are a different object.</li>
+    <li><b>"Public subnet" (AWS)</b>Only means its route table has <code>0.0.0.0/0 → igw</code>. Nothing on the subnet itself.</li>
+    <li><b>No public subnet (GCP)</b>A GCP subnet is neither. A VM is public only when it has an external IP.</li>
+    <li><b>Peering is not transitive</b>A–B and B–C never gives A–C. Use a hub (TGW / NCC) or a direct peering.</li>
+    <li><b>Peering does not open ports</b>Routes connect the networks. Firewall rules or SGs must still allow the traffic.</li>
+    <li><b>AWS peering needs routes</b>Add the peer CIDR to route tables on both sides. GCP shares subnet routes for you.</li>
+    <li><b>NACL is stateless</b>Allow the port in, and allow <code>1024-65535</code> out for the reply.</li>
+    <li><b>GCP priority is reversed</b>Priority 100 beats priority 1000. Lower number = checked first.</li>
+    <li><b>Use identities, not IPs</b>Point SG rules at other SGs. Point GCP rules at tags or service accounts.</li>
+    <li><b>GCP LB health checks</b>Allow <code>35.191.0.0/16</code> and <code>130.211.0.0/22</code>, or every backend shows unhealthy.</li>
+  </ul>
+</section>
+
+<footer class="end">
+  <p>Further reading: <a href="https://cloud.google.com/vpc/docs/overview">Google Cloud: VPC overview</a>, <a href="https://cloud.google.com/firewall/docs/firewalls">Google Cloud: VPC firewall rules</a>, <a href="https://docs.aws.amazon.com/vpc/latest/userguide/what-is-amazon-vpc.html">AWS: What is Amazon VPC?</a>, <a href="https://docs.aws.amazon.com/vpc/latest/userguide/infrastructure-security.html">AWS: Security groups and network ACLs</a>.</p>
+  <p>More <a href="/explainer/">explainers</a>.</p>
+</footer>
+
+</main>
+
+<script>
+(function () {
+  var ids = ['gcp', 'aws'];
+  var buttons = Array.prototype.slice.call(document.querySelectorAll('.tabs [role="tab"]'));
+  function show(id, focus) {
+    if (ids.indexOf(id) === -1) id = 'gcp';
+    ids.forEach(function (k) { document.getElementById(k).hidden = (k !== id); });
+    buttons.forEach(function (b) {
+      var on = b.dataset.tab === id;
+      b.setAttribute('aria-selected', on ? 'true' : 'false');
+      b.tabIndex = on ? 0 : -1;
+      if (on && focus) b.focus();
+    });
+    document.documentElement.dataset.cloud = id;
+  }
+  buttons.forEach(function (b) {
+    b.addEventListener('click', function () {
+      show(b.dataset.tab);
+      if (location.hash !== '#' + b.dataset.tab) location.hash = b.dataset.tab;
+    });
+    b.addEventListener('keydown', function (e) {
+      if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+      e.preventDefault();
+      var i = ids.indexOf(b.dataset.tab);
+      var next = ids[(i + (e.key === 'ArrowRight' ? 1 : ids.length - 1)) % ids.length];
+      show(next, true);
+      location.hash = next;
+    });
+  });
+  document.querySelectorAll('.codebox button').forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      var pre = btn.previousElementSibling;
+      var text = pre.textContent.replace(/[ \t]+#[^\n]*/g, '').replace(/[ \t]+\\\n/g, ' \\\n');
+      function done(msg) { btn.textContent = msg; setTimeout(function () { btn.textContent = 'Copy'; }, 1400); }
+      function fallback() {
+        var r = document.createRange(); r.selectNodeContents(pre);
+        var s = window.getSelection(); s.removeAllRanges(); s.addRange(r);
+        done('Selected');
+      }
+      try {
+        navigator.clipboard.writeText(text).then(function () { done('Copied'); }, fallback);
+      } catch (e) { fallback(); }
+    });
+  });
+  window.addEventListener('hashchange', function () { show(location.hash.slice(1)); });
+  show(location.hash.slice(1));
+})();
+</script>
+
+</body></html>
