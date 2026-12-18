@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Why CIDR blocks never partly overlap</title>
+<title>Why valid CIDR blocks never partly overlap</title>
 <meta name="description" content="Two valid IPv4 CIDR blocks are always disjoint, nested or identical, never partly overlapping. A step-by-step proof on a number line, with an interactive overlap tester and why one contains() check is enough to detect overlap.">
 <meta name="note:date" content="2026-12-18">
 <meta name="note:tags" content="networking, cidr, ipv4">
@@ -66,14 +66,14 @@ footer a,.about a{color:var(--a)}
     <div class="meta"><a href="/explainer/">&larr; Explainers</a><span>Bhupendra Yadav</span><span>Dec 2026</span><a href="/">bhupixb.github.io</a></div>
     <dl>
       <dt>The problem</dt>
-      <dd>A check for overlapping IP ranges often tests only one thing: does the bigger CIDR contain the smaller one? That looks incomplete. What if two blocks share some addresses but neither holds the other? For valid CIDRs this cannot happen, but it is not obvious why.</dd>
+      <dd>Many code checks if two CIDRs overlap by testing only one thing: is the smaller CIDR inside the bigger one? First time I saw this, I felt it is not enough. What if two blocks share only some addresses, and neither one is fully inside the other? Turns out, for valid CIDRs this case can never happen. But why it can never happen is not so obvious.</dd>
       <dt>What this page is</dt>
       <dd>A step-by-step proof. Each step adds one idea and one picture: addresses as numbers, block sizes, host bits, alignment, and the tree of blocks. Step 9 lets you type two CIDRs and see how they relate. Step 10 applies the result to a Java overlap check. Claude built it for me while I was reviewing such a check.</dd>
       <dt>Assumes</dt>
       <dd>You know what an IPv4 address and CIDR notation like <code>10.0.0.0/24</code> look like, and can read binary.</dd>
     </dl>
   </aside>
-  <h1>Why two CIDR blocks can never partly overlap</h1>
+  <h1>Why valid CIDR blocks never partly overlap</h1>
   <p class="lede">Two valid IPv4 CIDRs are always disjoint, nested or identical. They never partly overlap. This page shows why. Read top to bottom. Each step adds one idea. <span class="a">Teal</span> and <span class="b">indigo</span>: the two CIDRs we compare. <span class="bad">Red</span>: not a valid CIDR.</p>
   <div id="steps"></div>
 
