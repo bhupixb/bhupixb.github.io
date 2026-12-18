@@ -1,0 +1,414 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Why CIDR blocks never partly overlap</title>
+<meta name="description" content="Two valid IPv4 CIDR blocks are always disjoint, nested or identical, never partly overlapping. A step-by-step proof on a number line, with an interactive overlap tester and why one contains() check is enough to detect overlap.">
+<meta name="note:date" content="2026-12-18">
+<meta name="note:tags" content="networking, cidr, ipv4">
+<meta name="author" content="Bhupendra Yadav">
+<link rel="icon" type="image/svg+xml" href="/favicon.svg">
+<link rel="icon" type="image/png" sizes="48x48" href="/favicon.png">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<link rel="stylesheet" href="/explainer/vendor/prism/prism.min.css">
+<style>
+@font-face{font-family:"Libre Franklin";font-style:normal;font-weight:100 900;font-display:swap;src:url(/explainer/fonts/libre-franklin-latin.woff2) format("woff2");unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD}
+:root{color-scheme:light;--ink:#1a1817;--mute:#5d5955;--line:#e4dfdc;--a:#0d7680;--b:#3b3f8f;--bad:#990f3d}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:#fff;color:var(--ink);font:17px/1.6 "Libre Franklin",system-ui,sans-serif;overflow-x:clip}
+main{max-width:1100px;margin:0 auto;padding:clamp(24px,4vw,56px) max(5vw,16px)}
+h1{font-size:clamp(28px,4vw,42px);line-height:1.1;margin:0 0 10px;font-weight:800;text-wrap:balance}
+.lede{color:var(--mute);max-width:64ch;margin:0 0 32px}
+.step{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:28px;align-items:center;padding:28px 0;border-top:1px solid var(--line)}
+.n{display:inline-grid;place-items:center;width:32px;height:32px;border-radius:50%;background:var(--ink);color:#fff;font-weight:800;font-size:15px;margin-bottom:8px}
+.step h2,h2{font-size:22px;line-height:1.2;margin:0 0 8px}
+.step p{margin:0 0 8px}
+.step svg{display:block;width:100%;height:auto;background:#faf8f7;border-radius:12px}
+.warn .n{background:var(--bad)}
+.key{color:var(--mute);font-size:15px}
+code{font-size:.9em;background:#f1eeec;padding:1px 5px;border-radius:4px;white-space:nowrap}
+.a{color:var(--a);font-weight:600}.b{color:var(--b);font-weight:600}.bad{color:var(--bad);font-weight:600}
+.math{font-size:15px;background:#f1eeec;border-radius:8px;padding:8px 12px;margin:8px 0}
+/* interactive step */
+.lab{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:10px 0}
+.lab label{font-size:14px;font-weight:600}
+.lab input{width:100%;font:16px "Libre Franklin",sans-serif;padding:9px 10px;border:1.5px solid var(--line);border-radius:8px;margin-top:3px}
+#ca{border-color:var(--a)}#cb{border-color:var(--b)}
+.lab input:focus{outline:3px solid #cfe7e9}
+.pre{display:flex;flex-wrap:wrap;gap:8px;margin:6px 0 10px}
+.pre button{font:600 14px "Libre Franklin",sans-serif;min-height:44px;padding:0 14px;border-radius:22px;border:1.5px solid var(--ink);background:#fff;cursor:pointer}
+.pre button:hover,.pre button:focus-visible{background:var(--ink);color:#fff}
+.pre button.x{border-color:var(--bad);color:var(--bad)}.pre button.x:hover{background:var(--bad);color:#fff}
+#verdict{font-size:16px;border-left:4px solid var(--ink);padding:4px 0 4px 12px;margin-top:6px}
+#verdict.badv{border-color:var(--bad)}
+#tbl{width:100%;border-collapse:collapse;font-size:14px;margin-top:10px}
+#tbl th,#tbl td{text-align:left;padding:5px 6px;border-bottom:1px solid var(--line)}
+#tbl th{color:var(--mute);font-weight:600}
+.ref{border-top:1px solid var(--line);padding-top:28px}
+.cbar{display:flex;justify-content:space-between;align-items:center;margin-top:12px}
+.cbar button{font:600 14px "Libre Franklin",sans-serif;min-height:36px;padding:0 14px;border-radius:18px;border:1.5px solid var(--ink);background:#fff;cursor:pointer}
+pre[class*=language-]{background:#f1eeec;border-radius:8px;white-space:pre-wrap;font-size:14px;margin:6px 0 0}
+.about{background:#faf8f7;border:1px solid var(--line);border-left:4px solid var(--a);border-radius:12px;padding:14px 16px;display:grid;gap:8px;font-size:15px;margin:0 0 28px}
+.about .meta{font-size:13px;color:var(--mute);display:flex;flex-wrap:wrap;gap:4px 14px}
+.about .meta a{color:var(--mute)}
+.about dl{margin:0;display:grid;gap:6px}
+.about dt{font-size:12px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--mute)}
+.about dd{margin:0 0 4px;max-width:72ch}
+footer{border-top:1px solid var(--line);margin-top:28px;padding-top:20px;color:var(--mute);font-size:15px}
+footer a,.about a{color:var(--a)}
+@media(max-width:720px){.step{grid-template-columns:1fr;gap:14px}.lab{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<main>
+  <aside class="about" aria-label="About this explainer">
+    <div class="meta"><a href="/explainer/">&larr; Explainers</a><span>Bhupendra Yadav</span><span>Dec 2026</span><a href="/">bhupixb.github.io</a></div>
+    <dl>
+      <dt>The problem</dt>
+      <dd>A check for overlapping IP ranges often tests only one thing: does the bigger CIDR contain the smaller one? That looks incomplete. What if two blocks share some addresses but neither holds the other? For valid CIDRs this cannot happen, but it is not obvious why.</dd>
+      <dt>What this page is</dt>
+      <dd>A step-by-step proof. Each step adds one idea and one picture: addresses as numbers, block sizes, host bits, alignment, and the tree of blocks. Step 9 lets you type two CIDRs and see how they relate. Step 10 applies the result to a Java overlap check. Claude built it for me while I was reviewing such a check.</dd>
+      <dt>Assumes</dt>
+      <dd>You know what an IPv4 address and CIDR notation like <code>10.0.0.0/24</code> look like, and can read binary.</dd>
+    </dl>
+  </aside>
+  <h1>Why two CIDR blocks can never partly overlap</h1>
+  <p class="lede">Two valid IPv4 CIDRs are always disjoint, nested or identical. They never partly overlap. This page shows why. Read top to bottom. Each step adds one idea. <span class="a">Teal</span> and <span class="b">indigo</span>: the two CIDRs we compare. <span class="bad">Red</span>: not a valid CIDR.</p>
+  <div id="steps"></div>
+
+  <section class="step" id="lab">
+    <div>
+      <span class="n">9</span>
+      <h2>Try it: pick two CIDRs</h2>
+      <p>Type two CIDRs, or click a case. The picture zooms to fit both.</p>
+      <div class="lab">
+        <label for="ca">CIDR A<input id="ca" value="10.0.0.0/23" spellcheck="false" autocomplete="off"></label>
+        <label for="cb">CIDR B<input id="cb" value="10.0.1.0/24" spellcheck="false" autocomplete="off"></label>
+      </div>
+      <div class="pre" id="pre"></div>
+      <div id="verdict" aria-live="polite"></div>
+    </div>
+    <div>
+      <div id="labsvg"></div>
+      <table id="tbl"></table>
+    </div>
+  </section>
+
+  <section class="step" id="java">
+    <div>
+      <span class="n">10</span>
+      <h2>Why one contains check is enough</h2>
+      <p>Bigger prefix = <b>smaller</b> block. /24 = 256, /23 = 512. A small block cannot hold a big one. So only the block with the smaller prefix can hold the other.</p>
+      <p>Step 8: the small block is fully in the big block, or fully out. So <b>overlap = big contains small</b>. One <code>contains</code> call is enough.</p>
+      <p>Same prefix: the code goes to <code>else</code>. Two blocks of the same size are identical or disjoint.</p>
+      <p class="key">This works only for valid CIDRs. <code>validateCidr</code> runs first. It rejects <code>10.0.1.0/23</code>, because <code>isValidCidrPrefix</code> checks <code>(ip &amp; mask) == ip</code> (host bits are 0).</p>
+    </div>
+    <div id="javasvg"></div>
+  </section>
+
+  <section class="ref">
+    <h2>The code, with the step for each line</h2>
+    <p class="key">A typical Java overlap check. <code>contains</code> (from the <a href="https://github.com/seancfoley/IPAddress">IPAddress</a> library, package <code>inet.ipaddr</code>) is true when all addresses of the small block are in the big block.</p>
+    <div class="cbar"><span class="key">Java</span><button type="button" data-copy="c1">Copy</button></div>
+<pre><code id="c1" class="language-java">public static boolean areCidrsOverlapping(String cidr1, String cidr2) {
+  cidr1 = validateCidr(cidr1);   // step 3: host bits must be 0, or it throws
+  cidr2 = validateCidr(cidr2);
+  int cidr1Mask = Integer.parseInt(cidr1.split("/")[1]);
+  int cidr2Mask = Integer.parseInt(cidr2.split("/")[1]);
+  boolean overlap;
+  if (cidr1Mask &gt; cidr2Mask) {   // step 2: bigger prefix = smaller block
+    overlap = checkIfInSubnet(cidr2, cidr1);   // big = cidr2, small = cidr1
+  } else {
+    overlap = checkIfInSubnet(cidr1, cidr2);   // big = cidr1, or same size
+  }
+  return overlap;                // step 8: overlap &lt;=&gt; big contains small
+}
+
+private static boolean checkIfInSubnet(String bigSubnet, String smallSubnet) {
+  IPAddressString bigSubnetRange = new IPAddressString(bigSubnet);
+  IPAddressString smallSubnetRange = new IPAddressString(smallSubnet);
+  return bigSubnetRange.contains(smallSubnetRange);
+}</code></pre>
+    <div class="cbar"><span class="key">The same test with integer math (big = A/p, small = B/q, p ≤ q)</span><button type="button" data-copy="c2">Copy</button></div>
+<pre><code id="c2" class="language-java">// a, b: network addresses as unsigned 32-bit values (long), p &lt;= q
+long sizeA = 1L &lt;&lt; (32 - p);
+boolean overlap = (b / sizeA) == (a / sizeA);   // same first p bits?
+// equivalent: (b &amp; maskOf(p)) == a</code></pre>
+  </section>
+  <footer>
+    <p>Further reading: <a href="https://datatracker.ietf.org/doc/html/rfc4632">RFC 4632: Classless Inter-domain Routing (CIDR)</a>, <a href="https://en.wikipedia.org/wiki/Classless_Inter-Domain_Routing">Wikipedia: Classless Inter-Domain Routing</a>, <a href="https://seancfoley.github.io/IPAddress/">IPAddress library docs</a>.</p>
+    <p>More <a href="/explainer/">explainers</a>.</p>
+  </footer>
+</main>
+<script>
+{
+const C={ink:"#1a1817",mute:"#5d5955",a:"#0d7680",b:"#3b3f8f",bad:"#990f3d",fa:"#e6f3f4",fb:"#ecedf7",fbad:"#f8e7ec",line:"#d6d0cc"};
+const X0=40,W=680,SPAN=1024;
+const x=o=>X0+o*W/SPAN;                       // offset from 10.0.0.0 -> px
+const ip=o=>`10.0.${Math.floor(o/256)}.${o%256}`;
+const t=(px,py,s,a="")=>`<text x="${px}" y="${py}" ${a}>${s}</text>`;
+const mid=`text-anchor="middle"`;
+const box=(s,e,y,h,stroke,fill,extra="")=>`<rect x="${x(s)+1}" y="${y}" width="${x(e)-x(s)-2}" height="${h}" rx="5" fill="${fill}" stroke="${stroke}" stroke-width="1.5" ${extra}/>`;
+const svg=(h,body,label)=>`<svg viewBox="0 0 760 ${h}" role="img" aria-label="${label}" font-family="Libre Franklin, sans-serif" font-size="14" fill="${C.ink}">${body}</svg>`;
+// axis: the number line 10.0.0.0 .. 10.0.4.0 at height y
+const axis=(y,grid,top=20)=>{
+  let g=`<line x1="${X0}" y1="${y}" x2="${X0+W}" y2="${y}" stroke="${C.ink}" stroke-width="2"/>`;
+  for(let o=0;o<=1024;o+=256){
+    if(grid) g+=`<line x1="${x(o)}" y1="${top}" x2="${x(o)}" y2="${y}" stroke="${C.line}" stroke-dasharray="3 4"/>`;
+    g+=`<line x1="${x(o)}" y1="${y-6}" x2="${x(o)}" y2="${y+6}" stroke="${C.ink}" stroke-width="2"/>`
+      +t(x(o),y+24,o==1024?"10.0.4.0":ip(o),`${mid} font-size="13" font-weight="600"`)
+      +t(x(o),y+41,"+"+o,`${mid} font-size="12" fill="${C.mute}"`);
+  }
+  return g;
+};
+const bit=(px,py,v,fill,stroke)=>`<rect x="${px}" y="${py}" width="26" height="30" rx="4" fill="${fill}" stroke="${stroke}"/>`+t(px+13,py+21,v,`${mid} font-size="15" font-weight="700" font-family="ui-monospace,Menlo,monospace"`);
+
+const S={
+ // 1: address = integer
+ num:()=>{
+  const bits="00001010 00000000 00000001 00000000".split(" ");
+  let g=t(380,32,"10.0.1.0",`${mid} font-size="20" font-weight="800"`);
+  bits.forEach((b,i)=>{g+=`<rect x="${70+i*160}" y="46" width="140" height="30" rx="5" fill="#fff" stroke="${C.ink}"/>`+t(140+i*160,66,b,`${mid} font-family="ui-monospace,Menlo,monospace" font-size="14"`)
+    +t(140+i*160,94,["10 × 2²⁴","0 × 2¹⁶","1 × 2⁸","0 × 2⁰"][i],`${mid} font-size="13" fill="${C.mute}"`);});
+  g+=t(380,124,"= 167,772,160 + 256 = 167,772,416",`${mid} font-size="15" font-weight="700"`);
+  g+=`<circle cx="${x(256)}" cy="190" r="7" fill="${C.a}"/>`+t(x(256),172,"10.0.1.0 = 10.0.0.0 + 256",`${mid} font-size="13" font-weight="700" fill="${C.a}"`);
+  g+=`<line x1="${x(256)}" y1="${133}" x2="${x(256)}" y2="160" stroke="${C.a}" stroke-width="1.5" stroke-dasharray="4 4"/>`;
+  return svg(250,g+axis(190,false),"10.0.1.0 as bits, as an integer, and as a point on the number line");
+ },
+ // 2: block size
+ size:()=>{
+  let g="";
+  [[24,256,"2⁸ = 256"],[23,512,"2⁹ = 512"],[22,1024,"2¹⁰ = 1024"]].forEach(([p,n,lab],i)=>{
+   const y=28+i*50;
+   g+=box(0,n,y,32,C.a,C.fa)+t(x(0)+10,y+21,"/"+p,`font-weight="800" fill="${C.a}"`)+t(x(n)-10,y+21,lab+" addresses",`text-anchor="end" font-size="13" font-weight="600"`);
+  });
+  return svg(250,g+axis(190,true,20),"Bars for /24, /23 and /22 with lengths 256, 512 and 1024");
+ },
+ // 3: host bits view
+ bits:()=>{
+  const rows=[["10.0.1.0/24","0000000100000000",24,1],["10.0.1.0/23","0000000100000000",23,0],["10.0.2.0/23","0000001000000000",23,1]];
+  let g=t(206,30,"3rd octet",`${mid} font-size="12" fill="${C.mute}"`)+t(430,30,"4th octet",`${mid} font-size="12" fill="${C.mute}"`)
+   +t(271,48,"512",`${mid} font-size="11" fill="${C.mute}"`)+t(297,48,"256",`${mid} font-size="11" fill="${C.mute}"`);
+  rows.forEach(([lab,bs,p,ok],r)=>{
+   const y=58+r*62, ox=102;
+   g+=t(ox-10,y+20,"10.0.",`text-anchor="end" font-size="14" fill="${C.mute}"`);
+   for(let i=0;i<16;i++){
+     const host=(16+i)>=p, v=bs[i], badc=host&&v=="1";
+     g+=bit(ox+i*26+(i>=8?8:0),y,v,badc?C.fbad:host?"#fff":(ok?C.fa:C.fbad),badc?C.bad:host?C.line:(ok?C.a:C.bad));
+   }
+   const dx=ox+(p-16)*26+(p-16>=8?8:4)-2;
+   g+=`<line x1="${dx}" y1="${y-6}" x2="${dx}" y2="${y+36}" stroke="${C.ink}" stroke-width="2.5"/>`;
+   g+=t(540,y+14,lab,`font-weight="800" fill="${ok?C.a:C.bad}"`)+t(540,y+32,ok?"host bits all 0 ✓":"a host bit is 1 ✕",`font-size="13" font-weight="600" fill="${ok?C.ink:C.bad}"`);
+  });
+  g+=t(102,250,"left of the line: prefix bits · right: host bits",`font-size="12" fill="${C.mute}"`);
+  return svg(262,g,"Binary of 10.0.1.0/24, 10.0.1.0/23 and 10.0.2.0/23 with the prefix and host bits split");
+ },
+ // 4: alignment slots
+ align:()=>{
+  let g="";
+  const rows=[[24,256],[23,512],[22,1024]];
+  rows.forEach(([p,n],i)=>{
+   const y=24+i*46;
+   g+=t(30,y+20,"/"+p,`text-anchor="end" font-weight="800" font-size="13" fill="${C.a}"`);
+   for(let s=0;s<1024;s+=n){g+=box(s,s+n,y,30,C.a,C.fa)+`<circle cx="${x(s)+3}" cy="${y+15}" r="4" fill="${C.a}"/>`+t((x(s)+x(s+n))/2,y+20,ip(s),`${mid} font-size="12"`);}
+  });
+  const y=24+3*46;
+  g+=box(256,768,y,30,C.bad,C.fbad,`stroke-dasharray="6 4"`)+t(x(512),y+20,"10.0.1.0/23 ? starts at +256",`${mid} font-size="12" font-weight="700" fill="${C.bad}"`)
+    +t(x(512),y+46,"crosses the 512 edge ✕",`${mid} font-size="12" font-weight="700" fill="${C.bad}"`);
+  return svg(320,g+axis(258,true,16),"Allowed start positions: every 256 for /24, every 512 for /23, every 1024 for /22; 10.0.1.0/23 starts at 256 and is invalid");
+ },
+ // 5: the five examples
+ ex:()=>{
+  const E=[["10.0.0.0/23",0,512,1],["10.0.0.0/24",0,256,1],["10.0.1.0/24",256,512,1],["10.0.2.0/24",512,768,1],["10.0.1.0/23",256,768,0]];
+  let g="";
+  E.forEach(([lab,s,e,ok],i)=>{
+   const y=18+i*42;
+   g+=box(s,e,y,30,ok?C.a:C.bad,ok?C.fa:C.fbad,ok?"":`stroke-dasharray="6 4"`)
+     +t((x(s)+x(e))/2,y+20,`${lab}${ok?"":" ✕"}`,`${mid} font-size="13" font-weight="700" fill="${ok?C.a:C.bad}"`);
+   const r=`${ip(s)} – ${ip(e-1)}`;
+   g+=e<=512?t(x(e)+8,y+20,r,`font-size="12" fill="${C.mute}"`):t(x(s)-8,y+20,r,`text-anchor="end" font-size="12" fill="${C.mute}"`);
+  });
+  return svg(300,g+axis(236,true,14),"The five example CIDRs drawn as intervals on the number line");
+ },
+ // 6 and 7: tree
+ tree:(o)=>{
+  let g="";
+  const hi={"0/23":"a","256/24":"b","512/24":"b"};
+  for(let p=22;p<=25;p++){
+   const n=2**(32-p), y=18+(p-22)*48;
+   g+=t(30,y+20,"/"+p,`text-anchor="end" font-weight="800" font-size="13" fill="${C.mute}"`);
+   for(let s=0;s<1024;s+=n){
+    const k=o.pair?hi[`${s}/${p}`]:null;
+    const st=k=="a"?C.a:k=="b"?C.b:C.ink, fi=k=="a"?C.fa:k=="b"?C.fb:"#fff";
+    g+=box(s,s+n,y,30,st,fi,k?`stroke-width="2.5"`:"")+t((x(s)+x(s+n))/2,y+20,`${ip(s)}/${p}`,`${mid} font-size="${p==25?10.5:12}" font-weight="${k?800:400}" fill="${k?st:C.ink}"`);
+    if(p<25){const c1=(x(s)+x(s+n/2))/2,c2=(x(s+n/2)+x(s+n))/2,cx=(x(s)+x(s+n))/2;
+      g+=`<path d="M${cx} ${y+30} L${c1} ${y+48} M${cx} ${y+30} L${c2} ${y+48}" stroke="${C.line}" fill="none"/>`;}
+   }
+  }
+  if(o.pair){
+   g+=t(x(384),232,"in A",`${mid} font-size="13" font-weight="700" fill="${C.b}"`)
+    +t(x(640),232,"not in A: other branch",`${mid} font-size="13" font-weight="700" fill="${C.b}"`)
+    +t(x(256),252,"A = 10.0.0.0/23",`${mid} font-size="13" font-weight="700" fill="${C.a}"`);
+  }
+  return svg(o.pair?264:216,g,o.pair?"Tree of blocks with A = 10.0.0.0/23, its child 10.0.1.0/24, and 10.0.2.0/24 in another branch":"Binary tree: one /22 splits into two /23, four /24 and eight /25 blocks");
+ },
+ // 8: proof
+ proof:()=>{
+  let g="";
+  [[0,"x ÷ 512 = 0"],[512,"x ÷ 512 = 1"]].forEach(([s,l])=>{g+=box(s,s+512,20,150,C.a,"#fff",`stroke-width="2.5"`)+t((x(s)+x(s+512))/2,40,`tile ${ip(s)}/23 · ${l}`,`${mid} font-size="13" font-weight="700" fill="${C.a}"`);});
+  [0,256,512,768].forEach((s,i)=>{g+=box(s,s+256,56,30,C.b,C.fb)+t((x(s)+x(s+256))/2,76,`${ip(s)}/24`,`${mid} font-size="12" font-weight="700" fill="${C.b}"`);});
+  [0,128,256,384,512,640,768,896].forEach(s=>{g+=box(s,s+128,96,24,C.b,C.fb)+t((x(s)+x(s+128))/2,112,`/25`,`${mid} font-size="11" fill="${C.b}"`);});
+  g+=box(384,640,130,30,C.bad,C.fbad,`stroke-dasharray="6 4"`)+t(x(512),150,"start +384: not a multiple of 256 ✕",`${mid} font-size="12" font-weight="700" fill="${C.bad}"`);
+  g+=`<line x1="${x(512)}" y1="14" x2="${x(512)}" y2="176" stroke="${C.ink}" stroke-width="2.5"/>`+t(x(512),196,"edge at 512 is also a multiple of 256",`${mid} font-size="12" font-weight="600"`);
+  return svg(290,g+axis(232,false),"Aligned /24 and /25 blocks each fit inside one /23 tile; only a misaligned block crosses the tile edge");
+ }
+};
+const T=[
+ {h:"An IP address is a number",d:S.num,p:[
+  "An IPv4 address is a <b>32-bit number</b>. The dots only split it into 4 bytes.",
+  "<code>10.0.1.0</code> = <b>167,772,416</b>. That is <code>10.0.0.0</code> + 256.",
+  "So all addresses are points on one line. This page shows <code>10.0.0.0</code> to <code>10.0.3.255</code>: 1024 addresses."]},
+ {h:"The prefix sets the size",d:S.size,p:[
+  "<code>/p</code> fixes the first <i>p</i> bits. The other <i>32 − p</i> bits are free.",
+  "<div class='math'><b>size = 2<sup>32 − p</sup></b><br>/24 = 256 · /23 = 512 · /22 = 1024</div>",
+  "Prefix 1 smaller = size 2 times bigger. A size is always a power of 2."]},
+ {h:"Host bits must be 0",d:S.bits,p:[
+  "The free bits are the <b>host bits</b>. In a valid CIDR, all host bits are 0.",
+  "<span class='a'>10.0.1.0/24</span>: 8 host bits, all 0. Valid.",
+  "<span class='bad'>10.0.1.0/23</span>: 9 host bits. One of them (the 256 bit) is 1. Not valid.",
+  "<span class='a'>10.0.2.0/23</span>: 9 host bits, all 0. Valid."]},
+ {h:"A block starts at a multiple of its size",d:S.align,p:[
+  "Last <i>k</i> bits are 0 = the number divides by 2<sup>k</sup>. So:",
+  "<div class='math'><b>start mod size = 0</b></div>",
+  "A /24 starts only every 256. A /23 only every 512. A /22 only every 1024.",
+  "<span class='bad'>10.0.1.0/23</span>: 167,772,416 mod 512 = 256. Not 0, so it is not valid."]},
+ {h:"The five examples",d:S.ex,p:[
+  "Each valid CIDR fills one slot from step 4. No more, no less.",
+  "<span class='a'>10.0.0.0/23</span> = <span class='a'>10.0.0.0/24</span> + <span class='a'>10.0.1.0/24</span>. <span class='a'>10.0.2.0/24</span> is after its end.",
+  "<span class='bad'>10.0.1.0/23</span> would cover 10.0.1.0 – 10.0.2.255. It is the only box that cuts into two others. It is also the only invalid one."]},
+ {h:"Big blocks are made of small blocks",d:()=>S.tree({}),p:[
+  "Add 1 bit to the prefix: the block splits into 2 halves. Each half is a valid CIDR.",
+  "1 × /22 = 2 × /23 = 4 × /24 = 8 × /25.",
+  "So all CIDRs make one <b>binary tree</b>. Each valid CIDR is one node."]},
+ {h:"Two CIDRs are two nodes in the tree",d:()=>S.tree({pair:1}),p:[
+  "Two nodes have only 3 possible relations:",
+  "<b>Same node:</b> identical.",
+  "<b>One is above the other:</b> contained. <span class='b'>10.0.1.0/24</span> is in <span class='a'>10.0.0.0/23</span>.",
+  "<b>Different branches:</b> disjoint. <span class='b'>10.0.2.0/24</span> is not in <span class='a'>10.0.0.0/23</span>.",
+  "There is no 4th relation. So there is no partial overlap."]},
+ {h:"The proof",d:S.proof,p:[
+  "A has prefix <i>p</i>. B has prefix <i>q</i>. A is the bigger one, so <i>p ≤ q</i>.",
+  "All addresses in A have the same first <i>p</i> bits. All addresses in B have the same first <i>q</i> bits, so also the same first <i>p</i> bits.",
+  "<div class='math'>Same first p bits → B is in A<br>Different first p bits → no shared address</div>",
+  "On the line: each edge of A's tile is also an edge of a B slot. So a valid B can never cross it. Only an <span class='bad'>invalid</span> block can."]}
+];
+document.getElementById('steps').innerHTML=T.map((s,i)=>
+ `<section class="step${s.warn?' warn':''}"><div><span class="n">${i+1}</span><h2>${s.h}</h2>${s.p.map(v=>v.startsWith("<div")?v:`<p>${v}</p>`).join('')}</div>${s.d()}</section>`).join('');
+
+// ---------- interactive lab ----------
+const P=2**32;
+const toStr=n=>[n/2**24,n/2**16,n/2**8,n].map(v=>Math.floor(v)%256).join(".");
+const parse=s=>{
+  const m=/^\s*(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})\s*\/\s*(\d{1,2})\s*$/.exec(s||"");
+  if(!m) return null;
+  const o=m.slice(1,5).map(Number), p=+m[5];
+  if(o.some(v=>v>255)||p>32) return null;
+  const ipn=((o[0]*256+o[1])*256+o[2])*256+o[3], size=2**(32-p), rem=ipn%size, net=ipn-rem;
+  return {txt:`${o.join(".")}/${p}`,ip:ipn,p,size,rem,net,ok:rem===0,
+    s:ipn,e:Math.min(ipn+size,P),            // literal reading, half-open
+    cs:net,ce:net+size,canon:`${toStr(net)}/${p}`};
+};
+const fmt=n=>n.toLocaleString("en-US");
+const pow=p=>`2<sup>${32-p}</sup> = ${fmt(2**(32-p))}`;
+const rel=(a,b)=>{ // a,b: [s,e) intervals
+  if(a.s===b.s&&a.e===b.e) return "identical";
+  if(a.s<=b.s&&b.e<=a.e) return "A contains B";
+  if(b.s<=a.s&&a.e<=b.e) return "B contains A";
+  if(a.e<=b.s||b.e<=a.s) return "disjoint";
+  return "partial";
+};
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const PRE=[["Contains","10.0.0.0/23","10.0.1.0/24"],["Disjoint","10.0.0.0/23","10.0.2.0/24"],["Identical","10.0.0.0/24","10.0.0.0/24"],["Neighbours","10.0.1.0/24","10.0.2.0/24"],["Partial? (invalid)","10.0.0.0/23","10.0.1.0/23",1]];
+const $=i=>document.getElementById(i);
+$("pre").innerHTML=PRE.map((r,i)=>`<button type="button" data-i="${i}" class="${r[3]?"x":""}">${r[0]}</button>`).join("");
+$("pre").addEventListener("click",e=>{const b=e.target.closest("button");if(!b)return;const r=PRE[b.dataset.i];$("ca").value=r[1];$("cb").value=r[2];draw();});
+const draw=()=>{
+  const A=parse($("ca").value),B=parse($("cb").value);
+  const v=$("verdict");
+  if(!A||!B){v.className="badv";v.innerHTML=`<span class="bad">Cannot read ${!A?"A":"B"}.</span> Use the form <code>10.0.1.0/24</code> (4 numbers 0–255, prefix 0–32).`;$("labsvg").innerHTML="";$("tbl").innerHTML="";return;}
+  // view: smallest aligned block holding every drawn range, one level up for context
+  const lo=Math.min(A.s,B.s,A.cs,B.cs), hi=Math.max(A.e,B.e,A.ce,B.ce)-1;
+  let k=0; while(k<32&&Math.floor(lo/2**k)!==Math.floor(hi/2**k)) k++;
+  if(hi-lo+1===2**k) k=Math.min(32,k+1);
+  const vs=Math.floor(lo/2**k)*2**k, vn=2**k;
+  const vx=n=>X0+(n-vs)/vn*W;
+  const bar=(s,e,y,st,fi,dash,lab,h=34)=>{let x1=vx(s),x2=vx(e);if(x2-x1<3){const c=(x1+x2)/2;x1=c-1.5;x2=c+1.5;}
+    return `<rect x="${x1}" y="${y}" width="${x2-x1}" height="${h}" rx="5" fill="${fi}" stroke="${st}" stroke-width="2" ${dash?`stroke-dasharray="6 4"`:""}/>`
+     +t(Math.min(Math.max((x1+x2)/2,X0+80),X0+W-80),y+h/2+5,lab,`${mid} font-size="13" font-weight="700" fill="${st}"`);};
+  let g="";
+  // grid: quarters of the view, each an aligned block of size vn/4
+  const q=vn/4;
+  for(let i=0;i<=4;i++){const n=vs+i*q;g+=`<line x1="${vx(n)}" y1="14" x2="${vx(n)}" y2="182" stroke="${C.line}" stroke-dasharray="3 4"/>`
+    +`<line x1="${vx(n)}" y1="176" x2="${vx(n)}" y2="188" stroke="${C.ink}" stroke-width="2"/>`
+    +(q>=1||i%2==0?t(vx(n),206,n>=P?"end":toStr(n),`${mid} font-size="12" font-weight="600"`):"");}
+  g+=`<line x1="${X0}" y1="182" x2="${X0+W}" y2="182" stroke="${C.ink}" stroke-width="2"/>`
+   +t(X0,232,`view: ${toStr(vs)}/${32-k} (${fmt(vn)} addresses), grid = blocks of ${fmt(q)}`,`font-size="12" fill="${C.mute}"`);
+  const yA=22,yB=96;
+  g+=t(X0-8,yA+22,"A",`text-anchor="end" font-weight="800" fill="${C.a}"`)+t(X0-8,yB+22,"B",`text-anchor="end" font-weight="800" fill="${C.b}"`);
+  [[A,yA,C.a,C.fa],[B,yB,C.b,C.fb]].forEach(([c,y,st,fi])=>{
+    if(c.ok) g+=bar(c.s,c.e,y,st,fi,0,esc(c.txt));
+    else g+=bar(c.cs,c.ce,y+38,st,fi,0,"masked: "+esc(c.canon),26)
+           +bar(c.s,c.e,y,C.bad,C.fbad,1,esc(c.txt)+" ✕");
+  });
+  const r=rel(A,B);
+  if(r==="partial"){const os=Math.max(A.s,B.s),oe=Math.min(A.e,B.e);
+    g+=`<rect x="${vx(os)}" y="14" width="${Math.max(vx(oe)-vx(os),2)}" height="168" fill="${C.bad}" opacity=".12"/>`;}
+  $("labsvg").innerHTML=svg(244,g,"Number line with CIDR A and CIDR B");
+  // verdict
+  const both=A.ok&&B.ok;
+  const big=A.p<=B.p?["A",A]:["B",B], small=A.p<=B.p?["B",B]:["A",A];
+  if(both){
+    v.className="";
+    const word={identical:"<b>Identical.</b> Same start, same size.","A contains B":"<b>A contains B.</b>","B contains A":"<b>B contains A.</b>","disjoint":"<b>Disjoint.</b> No shared address."}[r];
+    const ts=Math.floor(small[1].net/big[1].size);
+    v.innerHTML=`${word}<br><span class="key">First ${big[1].p} bits of ${small[0]}: ${esc(small[1].txt.split("/")[0])} ÷ ${fmt(big[1].size)} = <b>${fmt(ts)}</b>. Of ${big[0]}: <b>${fmt(big[1].net/big[1].size)}</b>. ${ts===big[1].net/big[1].size?(big[1].p===small[1].p?"Same, and same size → identical.":"Same → contained."):"Different → disjoint."}</span>`;
+  } else {
+    v.className="badv";
+    const bad=[A,B].filter(c=>!c.ok).map(c=>`<span class="bad">${esc(c.txt)}</span>: ${fmt(c.ip)} mod ${fmt(c.size)} = <b>${fmt(c.rem)}</b>, not 0. A host bit is 1. Not valid: <code>validateCidr</code> throws. With host bits set to 0, it is <code>${esc(c.canon)}</code>.`).join("<br>");
+    const mr=rel({s:A.cs,e:A.ce},{s:B.cs,e:B.ce});
+    v.innerHTML=`${bad}<br>${r==="partial"?"As typed, the ranges overlap <b>partly</b> (shaded). This is possible only because a block starts at a wrong position.":"As typed: "+r+"."} With host bits set to 0: <b>${mr}</b>.`;
+  }
+  const row=(n,c,col)=>`<tr><td style="color:${col};font-weight:700">${n}</td><td>${esc(c.txt)}</td><td>${pow(c.p)}</td><td>${fmt(c.ip)} mod ${fmt(c.size)} = ${fmt(c.rem)} ${c.ok?"✓":"✕"}</td><td>${toStr(c.s)} – ${toStr(c.e-1)}</td></tr>`;
+  $("tbl").innerHTML=`<tr><th></th><th>CIDR</th><th>Size</th><th>Aligned?</th><th>Range</th></tr>${row("A",A,C.a)}${row("B",B,C.b)}`;
+};
+$("ca").addEventListener("input",draw);$("cb").addEventListener("input",draw);
+draw();
+
+// ---------- java step diagram ----------
+{
+ let g="";
+ const node=(cx,y,w,lines,st,fi)=>`<rect x="${cx-w/2}" y="${y}" width="${w}" height="${18+lines.length*18}" rx="8" fill="${fi}" stroke="${st}" stroke-width="1.5"/>`+lines.map((l,i)=>t(cx,y+24+i*18,l,`${mid} font-size="13" ${i==0?'font-weight="700"':""}`)).join("");
+ const ar=(x1,y1,x2,y2)=>`<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="${C.ink}" stroke-width="1.8" marker-end="url(#ah)"/>`;
+ g+=`<defs><marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="${C.ink}"/></marker></defs>`;
+ g+=node(380,14,320,["cidr1Mask > cidr2Mask ?","(is cidr1 smaller?)"],C.ink,"#fff");
+ g+=ar(300,68,190,98)+ar(460,68,570,98)+t(222,78,"yes",`font-size="12" fill="${C.mute}"`)+t(530,78,"no (or equal)",`font-size="12" fill="${C.mute}"`);
+ g+=node(190,100,300,["cidr2 contains cidr1 ?","cidr1 is small"],C.a,C.fa)+node(570,100,300,["cidr1 contains cidr2 ?","cidr2 is small or same"],C.a,C.fa);
+ g+=ar(190,154,330,184)+ar(570,154,430,184);
+ g+=node(380,186,380,["true → overlap (in or identical)","false → disjoint"],C.ink,"#fff");
+ // size reminder
+ g+=box(0,512,262,28,C.a,C.fa)+t(x(256),281,"10.0.0.0/23 · 512",`${mid} font-size="12" font-weight="700" fill="${C.a}"`)
+   +box(512,768,262,28,C.b,C.fb)+t(x(640),281,"/24 · 256",`${mid} font-size="12" font-weight="700" fill="${C.b}"`)
+   +t(x(896),281,"256 cannot hold 512",`${mid} font-size="12" fill="${C.mute}"`);
+ $("javasvg").innerHTML=svg(306,g,"Decision flow of areCidrsOverlapping");
+}
+// copy buttons
+document.querySelectorAll("[data-copy]").forEach(b=>b.addEventListener("click",async()=>{
+  try{await navigator.clipboard.writeText($(b.dataset.copy).textContent);b.textContent="Copied";}catch(e){b.textContent="Copy failed";}
+  setTimeout(()=>b.textContent="Copy",1500);
+}));
+}
+</script>
+<script src="/explainer/vendor/prism/prism-java.min.js"></script>
+</body>
+</html>
