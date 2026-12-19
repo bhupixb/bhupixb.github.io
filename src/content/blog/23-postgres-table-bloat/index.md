@@ -4,6 +4,7 @@ summary: "A 900k-row table was using 7.7 GB on disk, with zero dead tuples. VACU
 date: "November 10 2026"
 image: "./cover.png"
 draft: false
+featured: true
 tags:
 
 - PostgreSQL

@@ -1,5 +1,5 @@
 ---
-title: "Mount your Postgres TestContainers on RAM"
+title: "Mount your Postgres Testcontainers on RAM"
 summary: "I moved a disposable Testcontainers database to tmpfs. Truncating 50+ tables before each test now takes 17% of its previous time."
 date: "November 4 2026"
 image: "./cover.png"

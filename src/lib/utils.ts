@@ -3,6 +3,7 @@ export function formatDate(date: Date) {
     month: "short",
     day: "numeric",
     year: "numeric",
+    timeZone: "UTC",
   }).format(date)
 }
 
@@ -12,7 +13,7 @@ export function formatIsoDate(date: Date) {
 
 export function formatMonthYear(input: Date | string) {
   if (typeof input === "string") return input
-  return Intl.DateTimeFormat("en-US", { month: "short", year: "numeric" }).format(input)
+  return Intl.DateTimeFormat("en-US", { month: "short", year: "numeric", timeZone: "UTC" }).format(input)
 }
 
 export function readingTime(text: string = "") {

@@ -2,6 +2,10 @@
 import PageLayout from "@layouts/PageLayout.astro"
 import { READING } from "@consts"
 import reading from "@data/reading.json"
+import PostList from "@components/PostList.astro"
+import { getPublished } from "@lib/content"
+
+const weeklyReads = (await getPublished("blog")).filter((post) => post.data.series === "weekly-reads")
 
 type ReadingType = "article" | "video" | "paper" | "docs" | "other"
 type ReadingItem = {
@@ -74,6 +78,14 @@ const shortDate = (date: string) =>
     </section>
   ))}
   <p class="reading-empty" hidden>No saved links match your search and filters.</p>
+
+  {weeklyReads.length > 0 && (
+    <section>
+      <h2>Weekly reads</h2>
+      <p>An older series of posts where I shared what I read each week.</p>
+      <PostList posts={weeklyReads} />
+    </section>
+  )}
 </PageLayout>
 
 <script>

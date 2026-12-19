@@ -3,6 +3,7 @@ title: "Why our CI builds spent most of their time saving Podman layers"
 summary: "A one-file RUN step was taking minutes because rootless Podman was comparing every file in the image to find what changed. Moving Podman's storage to an emptyDir volume brought that commit time down to about a second."
 date: "December 17 2026"
 draft: false
+featured: true
 tags:
 - Podman
 - CI

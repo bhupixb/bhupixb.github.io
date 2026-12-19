@@ -3,9 +3,11 @@ import PageLayout from "@layouts/PageLayout.astro"
 import PostList from "@components/PostList.astro"
 import { Content as Bio } from "@content/home.md"
 import { SITE } from "@consts"
-import { getPublished } from "@lib/content"
+import { getListedPosts } from "@lib/content"
 
-const posts = (await getPublished("blog")).slice(0, 5)
+const listed = await getListedPosts()
+const selected = listed.filter((post) => post.data.featured)
+const recent = listed.filter((post) => !post.data.featured).slice(0, 5)
 ---
 
 <PageLayout description={SITE.DESCRIPTION}>
@@ -14,8 +16,11 @@ const posts = (await getPublished("blog")).slice(0, 5)
 
   <Bio />
 
+  <h2>Selected writing</h2>
+  <PostList posts={selected} />
+
   <h2>Recent writing</h2>
-  <PostList posts={posts} />
+  <PostList posts={recent} />
   <p><a href="/blog">All posts</a></p>
 
   <p>You can reach me at <a href="mailto:engineerbhupixb@gmail.com">engineerbhupixb@gmail.com</a>.</p>

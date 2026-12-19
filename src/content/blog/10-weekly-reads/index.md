@@ -1,8 +1,9 @@
 ---
-title: "Weekly Reads: 3 June 2025"
+title: "Weekly reads: 3 June 2025"
 summary: "Curated links and insights from what I read this week."
 date: "June 3 2025"
 draft: false
+series: "weekly-reads"
 tags:
 - Weekly Reads
 ---

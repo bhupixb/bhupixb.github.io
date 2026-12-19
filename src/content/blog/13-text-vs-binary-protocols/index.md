@@ -1,5 +1,5 @@
 ---
-title: "Text vs Binary Protocols"
+title: "Text vs binary protocols"
 summary: "A short note on what text and binary protocols really mean."
 date: "June 24 2026"
 draft: false

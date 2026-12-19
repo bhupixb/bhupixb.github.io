@@ -1,8 +1,9 @@
 ---
-title: "New Blog Series: Weekly Reads"
+title: "New blog series: Weekly reads"
 summary: "A quick summary of posts I read weekly"
 date: "Dec 30 2024"
 draft: false
+series: "weekly-reads"
 tags:
 - Weekly Reads
 ---

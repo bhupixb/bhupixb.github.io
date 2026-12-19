@@ -1,8 +1,9 @@
 ---
-title: "Weekly Reads: Part I"
+title: "Weekly reads: Part I"
 summary: "Some good reading articles about code reviews, programming advice"
 date: "Feb 13 2025"
 draft: false
+series: "weekly-reads"
 tags:
 - Weekly Reads
 ---

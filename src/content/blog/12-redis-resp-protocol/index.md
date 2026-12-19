@@ -1,5 +1,5 @@
 ---
-title: "Redis RESP Protocol"
+title: "Redis RESP protocol"
 summary: "A short note on why Redis RESP is simple to parse."
 date: "June 22 2026"
 draft: false

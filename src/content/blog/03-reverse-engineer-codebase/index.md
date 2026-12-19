@@ -1,5 +1,5 @@
 ---
-title: "Reverse Engineering a codebase"
+title: "Reverse engineering a codebase"
 summary: "Reverse Engineering a codebase with cli tools ripgrep(rg) and fd"
 date: "Dec 5 2024"
 draft: false
