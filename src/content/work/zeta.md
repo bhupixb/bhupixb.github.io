@@ -5,7 +5,7 @@ dateStart: "7 Jan 2021"
 dateEnd: "30 Sept 2024"
 ---
 
-My first job, right out of college. I spent 3 years 9 months here. I started in DevOps, moved to data engineering, and spent the last year and a half as a backend developer on the data platform team.
+Zeta is a fintech company. It was my first job, right out of college. I spent 3 years 9 months here. I started in DevOps, moved to data engineering, and spent the last year and a half as a backend developer on the data platform team.
 
 When I joined, I had only written C++ for [competitive programming](https://www.stopstalk.com/user/profile/bhupixb). No backend, no frontend, no DevOps. I had not even used Git. In my first few weeks, my mentor asked me to raise a PR. I googled "PR" and got *Public Relations*. 😅 A teammate told me he meant a pull request, and that was the day I set up Git.
 

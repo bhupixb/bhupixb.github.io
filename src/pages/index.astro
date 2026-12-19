@@ -2,17 +2,24 @@
 import PageLayout from "@layouts/PageLayout.astro"
 import PostList from "@components/PostList.astro"
 import { Content as Bio } from "@content/home.md"
-import { SITE } from "@consts"
+import { SITE, SOCIALS } from "@consts"
 import { getListedPosts } from "@lib/content"
 
 const listed = await getListedPosts()
 const selected = listed.filter((post) => post.data.featured)
 const recent = listed.filter((post) => !post.data.featured).slice(0, 5)
+const links = ["GitHub", "LinkedIn", "Email"].map((name) => SOCIALS.find((social) => social.NAME === name)!)
 ---
 
 <PageLayout description={SITE.DESCRIPTION}>
   <h1>Hi, I'm Bhupendra</h1>
-  <p class="subtitle">Software engineer / backend &amp; infrastructure</p>
+  <p class="subtitle">Backend engineer. Control planes, Postgres, and making slow things fast.</p>
+  <p class="socials intro-links">
+    {links.map((link) => (
+      <a href={link.HREF} rel={link.HREF.startsWith("http") ? "me noreferrer" : undefined}>{link.NAME}</a>
+    ))}
+    <a href="/rss.xml">RSS</a>
+  </p>
 
   <Bio />
 
@@ -23,5 +30,4 @@ const recent = listed.filter((post) => !post.data.featured).slice(0, 5)
   <PostList posts={recent} />
   <p><a href="/blog">All posts</a></p>
 
-  <p>You can reach me at <a href="mailto:engineerbhupixb@gmail.com">engineerbhupixb@gmail.com</a>.</p>
 </PageLayout>

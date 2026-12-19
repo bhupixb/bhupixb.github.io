@@ -361,6 +361,10 @@ footer p {
   color: var(--heading);
 }
 
+.intro-links {
+  margin-top: -0.5rem;
+}
+
 @media (max-width: 520px) {
   body {
     font-size: 1rem;
