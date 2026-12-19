@@ -11,7 +11,21 @@ tags:
 
 We have an `audit_event` table in Postgres. It records who did what: user, account, a message, and a small JSON blob with details. Rows are only inserted, never updated.
 
-While looking at a slow migration on this table, I checked its size. It was much bigger than it should be.
+We run database migrations with Flyway when the app starts. One deploy had a small DDL change to this table.
+
+A text column in the table has a `CHECK` constraint that lists the values it allows. We needed to allow one more value, so the migration replaced the constraint with a new one. Something like this:
+
+```sql
+-- before: CHECK (category IN ('A', 'B', 'C'))
+ALTER TABLE audit_event
+  DROP CONSTRAINT audit_event_category_check,
+  ADD CONSTRAINT audit_event_category_check
+    CHECK (category IN ('A', 'B', 'C', 'D'));
+```
+
+The deploy failed. Flyway timed out after about 30 seconds, waiting for the migration to finish.
+
+To add a `CHECK` constraint, Postgres reads every row of the table to make sure it is valid. It does this even here, where the new list only allows more values than the old one. So the time depends on how much data it has to read. I wanted to know why it was slow, so I looked at the table's size:
 
 ### 900k rows, 7.7 GB
 
@@ -19,9 +33,7 @@ While looking at a slow migration on this table, I checked its size. It was much
 |---|---|---|---|---|---|
 | dev environment | 7,687 MB | 7,283 MB | 397 MB | 904k | ~8,900 |
 
-Close to 9 KB per row, for rows that hold a few IDs, a short message and some JSON. That did not look right.
-
-To compare, I restored a dump of the same data into a fresh database:
+On its own, this number did not tell me much. So I restored a dump of the same data into a fresh database and compared:
 
 | | total | table | indexes | rows | bytes per row |
 |---|---|---|---|---|---|
@@ -35,15 +47,15 @@ Same rows, 7x less space. So about 6.6 GB of the live table was not data.
 The usual reason for a big table is dead tuples. When you update or delete a row, Postgres does not remove it right away. The old version stays on disk as a dead tuple until VACUUM cleans it up.
 
 ```sql
-SELECT n_live_tup, n_dead_tup, last_autovacuum
+SELECT n_live_tup, n_dead_tup
 FROM pg_stat_user_tables
 WHERE relname = 'audit_event';
 ```
 
 ```text
- n_live_tup | n_dead_tup |        last_autovacuum
-------------+------------+-------------------------------
-    1250000 |          0 | ...
+ n_live_tup | n_dead_tup
+------------+------------
+    1250000 |          0
 ```
 
 Zero dead tuples. The table is insert-only, so this made sense. But then what was using the space?
@@ -56,6 +68,8 @@ Zero dead tuples. The table is insert-only, so this made sense. But then what wa
 VACUUM FULL audit_event;
 -- took 2 min 37 s
 ```
+
+> **Note:** This was a dev environment, and I was curious and learning, so I just ran it. Don't do this in production. `VACUUM FULL` locks the whole table for as long as it runs, so every read and write on it waits. See [Before you run VACUUM FULL in production](#before-you-run-vacuum-full-in-production) for the online options.
 
 | | total | table | indexes | bytes per row |
 |---|---|---|---|---|
@@ -70,10 +84,21 @@ Plain `VACUUM` (and autovacuum) does not give space back to the operating system
 
 So a table can have zero dead tuples and still be mostly empty space. `n_dead_tup` counts dead rows that VACUUM has not cleaned yet. It says nothing about free space that VACUUM already cleaned.
 
-Where did that much free space come from? Long ago, a one-time migration moved audit rows older than 18 months into an archive table, and then ran:
+Where did that much free space come from? Long ago, there was a one-time migration that moved audit rows older than 18 months into an archive table.
+
+Guess who wrote it? Yes, me.
+
+It did roughly this:
 
 ```sql
-DELETE FROM audit_event WHERE created_on <= now() - interval '18 months';
+-- copy everything older than 18 months to the archive table
+INSERT INTO audit_event_archive
+SELECT * FROM audit_event
+WHERE created_on <= now() - interval '18 months';
+
+-- then delete it from the main table
+DELETE FROM audit_event
+WHERE created_on <= now() - interval '18 months';
 ```
 
 That deleted most of the table. Autovacuum then marked all of it as free. New audit rows went into those holes, but we insert far fewer rows than that delete removed. So the file kept its old size, and was mostly empty.
@@ -118,6 +143,8 @@ The repro lands within a few percent of the real numbers. The scripts are in the
 `VACUUM FULL` takes an `ACCESS EXCLUSIVE` lock. Nothing can read or write the table until it finishes. In the repro it blocked every query for 55 seconds.
 
 [pg_repack](https://github.com/reorg/pg_repack) does the same rewrite online. It needs a primary key, and enough free disk for a second copy of the table. It only locks the table briefly at the start and at the end. In the repro it finished in 20 seconds, and every read and insert I ran during it succeeded.
+
+> **Note:** Postgres 19 adds this to core. `REPACK (CONCURRENTLY) audit_event;` rebuilds the table while it stays readable and writable, and takes a lock only briefly at the end. No extension needed. Craig Kerstiens explains it well in [Postgres 19 REPACK: Faster, Built-In Table Bloat Cleanup](https://www.snowflake.com/en/blog/engineering/postgres-19-repack-table-bloat/).
 
 Also, bloat is not always a problem. If you will insert that much data again soon, Postgres will reuse the free space. It matters when the space will never be reused, or when something has to read the whole table. A full scan reads every page, empty or not.
 
