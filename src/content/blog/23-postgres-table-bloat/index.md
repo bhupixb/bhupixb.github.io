@@ -2,6 +2,7 @@
 title: "VACUUM FULL took our audit table from 7.7 GB to 1 GB"
 summary: "A 900k-row table was using 7.7 GB on disk, with zero dead tuples. VACUUM FULL shrank it 7x. The likely cause: a one-time DELETE that I wrote long ago."
 date: "November 10 2026"
+image: "./cover.png"
 draft: false
 tags:
 
@@ -29,13 +30,13 @@ To add a `CHECK` constraint, Postgres reads every row of the table to make sure 
 
 ### 900k rows, 7.7 GB
 
-| | total | table | indexes | rows | bytes per row |
+| where | total | table | indexes | rows | bytes per row |
 |---|---|---|---|---|---|
 | dev environment | 7,687 MB | 7,283 MB | 397 MB | 904k | ~8,900 |
 
 On its own, this number did not tell me much. So I restored a dump of the same data into a fresh database and compared:
 
-| | total | table | indexes | rows | bytes per row |
+| where | total | table | indexes | rows | bytes per row |
 |---|---|---|---|---|---|
 | dev environment | 7,687 MB | 7,283 MB | 397 MB | 904k | ~8,900 |
 | same data, restored from a dump | 1,026 MB | 955 MB | 67 MB | 904k | ~1,190 |
@@ -75,7 +76,7 @@ VACUUM FULL audit_event;
 
 > **Note:** This was a dev environment, and I was curious and learning, so I just ran it. Don't do this in production. `VACUUM FULL` locks the whole table for as long as it runs, so every read and write on it waits. See [Before you run VACUUM FULL in production](#before-you-run-vacuum-full-in-production) for the online options.
 
-| | total | table | indexes | bytes per row |
+| when | total | table | indexes | bytes per row |
 |---|---|---|---|---|
 | before | 7,687 MB | 7,283 MB | 397 MB | ~8,900 |
 | after VACUUM FULL | 1,061 MB | 989 MB | 67 MB | ~1,230 |
@@ -137,7 +138,7 @@ SELECT * FROM pgstattuple('audit_event');
 
 TOAST bloats the same way as the main table.
 
-| | total | bytes per row |
+| run | total | bytes per row |
 |---|---|---|
 | repro, bloated | 7,821 MB | ~9,200 |
 | repro, after VACUUM FULL | 1,096 MB | ~1,280 |
@@ -152,7 +153,7 @@ The repro lands within a few percent of the real numbers. The scripts are in the
 
 [pg_repack](https://github.com/reorg/pg_repack) does the same rewrite online. It needs a primary key (or a unique index on `NOT NULL` columns), and enough free disk for the new, compacted copy of the table and its indexes. It only locks the table briefly at the start and at the end. In the repro it finished in 20 seconds, and every read and insert I ran during it succeeded.
 
-> **Note:** Postgres 19 (released in November 2026) adds this to core. [`REPACK (CONCURRENTLY) audit_event;`](https://www.postgresql.org/docs/19/sql-repack.html) rebuilds the table while it stays readable and writable, and takes a lock only briefly at the end. No extension needed. Craig Kerstiens explains it well in [Postgres 19 REPACK: Faster, Built-In Table Bloat Cleanup](https://www.snowflake.com/en/blog/engineering/postgres-19-repack-table-bloat/).
+> **Note:** Postgres 19 (released in November 2026) adds this to core. `REPACK (CONCURRENTLY) audit_event;` rebuilds the table while it stays readable and writable, and takes a lock only briefly at the end. No extension needed (see the [REPACK docs](https://www.postgresql.org/docs/19/sql-repack.html)). Craig Kerstiens explains it well in [Postgres 19 REPACK: Faster, Built-In Table Bloat Cleanup](https://www.snowflake.com/en/blog/engineering/postgres-19-repack-table-bloat/).
 
 Also, bloat is not always a problem. If you will insert that much data again soon, Postgres will reuse the free space. It matters when the space will never be reused, or when something has to read the whole table. A full scan reads every page, empty or not.
 
