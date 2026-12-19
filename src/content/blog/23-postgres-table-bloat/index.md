@@ -1,8 +1,8 @@
 ---
 title: "VACUUM FULL took our audit table from 7.7 GB to 1 GB"
-summary: "A table with 900k rows was using 7.7 GB on disk. It had no dead tuples. VACUUM FULL shrank it 7x. The likely cause was a one-time DELETE from long ago."
+summary: "A 900k-row table was using 7.7 GB on disk, with zero dead tuples. VACUUM FULL shrank it 7x. The likely cause: a one-time DELETE that I wrote long ago."
 date: "November 10 2026"
-draft: true
+draft: false
 tags:
 
 - PostgreSQL
@@ -58,7 +58,11 @@ WHERE relname = 'audit_event';
     1250000 |          0
 ```
 
-Zero dead tuples. The table is insert-only, so this made sense. But then what was using the space?
+Zero dead tuples. The table is insert-only, so this made sense.
+
+(If you wonder why `n_live_tup` says 1.25M when the size table says 904k rows: both are estimates. `n_live_tup` is a running count that Postgres adjusts as rows come and go, and it drifts over time. The 904k comes from `pg_class.reltuples`, which `ANALYZE` updates. The restored dump, freshly analyzed, also had about 904k rows.)
+
+So what was using the space? I didn't know yet. Before digging into Postgres internals, I wanted to see if the space could be taken back at all. So I tried `VACUUM FULL` in dev.
 
 ### VACUUM FULL
 
@@ -77,6 +81,8 @@ VACUUM FULL audit_event;
 | after VACUUM FULL | 1,061 MB | 989 MB | 67 MB | ~1,230 |
 
 7.2x smaller. 6.6 GB back, about 86% of the table.
+
+The indexes shrank too, from 397 MB to 67 MB. `VACUUM FULL` builds every index again from scratch, and the old indexes had the same kind of empty space as the table.
 
 ### Why: empty space is not dead tuples
 
@@ -101,7 +107,9 @@ DELETE FROM audit_event
 WHERE created_on <= now() - interval '18 months';
 ```
 
-That deleted most of the table. Autovacuum then marked all of it as free. New audit rows went into those holes, but we insert far fewer rows than that delete removed. So the file kept its old size, and was mostly empty.
+That deleted most of the table. Autovacuum then marked all of it as free. New audit rows went into those holes, but we insert far fewer rows than that delete removed.
+
+And plain `VACUUM` could not cut the file down either. The table is insert-only, so the oldest rows (the ones I deleted) were at the start of the file, and the last 18 months of rows were at the end. `VACUUM` can only cut off empty pages at the end, and the end was full of live rows. So the file kept its old size, and was mostly empty.
 
 I can't prove that this is exactly what happened in our environment. But it fits everything we saw, so I tested it.
 
@@ -109,7 +117,7 @@ I can't prove that this is exactly what happened in our environment. But it fits
 
 On Postgres 13 (the version we were on) in Docker, I made the same table and:
 
-1. inserted 6.48M rows with realistic sizes (about 1.2 KB per row, some JSON large enough to go to TOAST),
+1. inserted 6.48M rows with realistic sizes (about 1.2 KB per row, some JSON large enough to go to TOAST, the separate storage where Postgres keeps large values),
 2. deleted the 5.88M "old" ones, then ran VACUUM,
 3. inserted 300k more rows.
 
@@ -127,7 +135,7 @@ SELECT * FROM pgstattuple('audit_event');
 | heap | 4,944 MB | 13% | 0% | 86% |
 | TOAST | 2,525 MB | 13% | 0% | 87% |
 
-(TOAST is where Postgres keeps large values, like big JSON documents, outside the main table. It bloats the same way.)
+TOAST bloats the same way as the main table.
 
 | | total | bytes per row |
 |---|---|---|
@@ -142,17 +150,39 @@ The repro lands within a few percent of the real numbers. The scripts are in the
 
 `VACUUM FULL` takes an `ACCESS EXCLUSIVE` lock. Nothing can read or write the table until it finishes. In the repro it blocked every query for 55 seconds.
 
-[pg_repack](https://github.com/reorg/pg_repack) does the same rewrite online. It needs a primary key, and enough free disk for a second copy of the table. It only locks the table briefly at the start and at the end. In the repro it finished in 20 seconds, and every read and insert I ran during it succeeded.
+[pg_repack](https://github.com/reorg/pg_repack) does the same rewrite online. It needs a primary key (or a unique index on `NOT NULL` columns), and enough free disk for the new, compacted copy of the table and its indexes. It only locks the table briefly at the start and at the end. In the repro it finished in 20 seconds, and every read and insert I ran during it succeeded.
 
-> **Note:** Postgres 19 adds this to core. `REPACK (CONCURRENTLY) audit_event;` rebuilds the table while it stays readable and writable, and takes a lock only briefly at the end. No extension needed. Craig Kerstiens explains it well in [Postgres 19 REPACK: Faster, Built-In Table Bloat Cleanup](https://www.snowflake.com/en/blog/engineering/postgres-19-repack-table-bloat/).
+> **Note:** Postgres 19 (released in November 2026) adds this to core. [`REPACK (CONCURRENTLY) audit_event;`](https://www.postgresql.org/docs/19/sql-repack.html) rebuilds the table while it stays readable and writable, and takes a lock only briefly at the end. No extension needed. Craig Kerstiens explains it well in [Postgres 19 REPACK: Faster, Built-In Table Bloat Cleanup](https://www.snowflake.com/en/blog/engineering/postgres-19-repack-table-bloat/).
 
 Also, bloat is not always a problem. If you will insert that much data again soon, Postgres will reuse the free space. It matters when the space will never be reused, or when something has to read the whole table. A full scan reads every page, empty or not.
 
+### What about NOT VALID?
+
+If you know Postgres well, you may ask: why not add the constraint as `NOT VALID`?
+
+```sql
+-- very short lock, no scan
+ALTER TABLE audit_event
+  ADD CONSTRAINT audit_event_category_check
+    CHECK (category IN ('A', 'B', 'C', 'D')) NOT VALID;
+
+-- scans the table, but reads and writes keep working
+ALTER TABLE audit_event VALIDATE CONSTRAINT audit_event_category_check;
+```
+
+I know this trick, but it does not fit how we run migrations. All our schema changes go through Flyway, and we don't want manual steps. If the migration only adds the constraint as `NOT VALID`, someone has to run `VALIDATE` later, by hand, in every environment. If the migration runs `VALIDATE` too, it still reads the whole table during the deploy, and that was the slow part.
+
+### How it ended
+
+This was a dev-only problem. The old archive migration had left the dev table mostly empty, and `VACUUM FULL` fixed it there.
+
+But the bigger lesson was about the `CHECK` constraint itself. We add new allowed values to columns like this often, and every time, Postgres reads the whole table again. So we changed how we store these values: a small lookup table, and a foreign key from the main table to it. Adding a new value is then just an `INSERT` into the lookup table. I'll write about that in the next post.
+
 ### What I would do differently
 
-- **Check bloat after a big DELETE.** A one-time cleanup that removes most of a table should be followed by `VACUUM FULL` or `pg_repack`.
-- **For tables that only grow, plan the purge.** Partitioning by time lets you drop old data with `DROP TABLE` on a partition. That removes the files, so there is no bloat at all.
-- **Watch the bytes per row.** If it is far bigger than what a row should hold, look closer.
+- **I'll check for bloat after a big DELETE.** If a one-time cleanup removes most of a table, I'll follow it with `pg_repack` (or `VACUUM FULL` in a maintenance window).
+- **For tables that only grow, I'll plan the purge up front.** Partitioning by time lets you drop old data with `DROP TABLE` on a partition. That removes the files, so there is no bloat at all.
+- **I'll watch the bytes per row.** If it is far bigger than what a row should hold, I'll look closer.
 
 ### Queries to check your own tables
 
@@ -166,10 +196,10 @@ SELECT pg_size_pretty(pg_total_relation_size(c.oid))      AS total,
        c.reltuples::bigint                                AS est_rows,
        (pg_total_relation_size(c.oid) / greatest(c.reltuples, 1))::bigint AS bytes_per_row
 FROM pg_class c
-WHERE c.relname = 'audit_event';
+WHERE c.oid = 'audit_event'::regclass;
 ```
 
-Free space, without reading every row (`pgstattuple_approx` skips pages that the visibility map says are all-visible):
+Free space, without reading every page. `pgstattuple_approx` skips pages that the visibility map marks as all-visible, and estimates their free space from the free space map. It checks the main table only, not TOAST:
 
 ```sql
 SELECT pg_size_pretty(table_len)       AS size,
@@ -181,10 +211,18 @@ FROM pgstattuple_approx('audit_event');
 Exact free space for the heap and the TOAST table (reads the whole table, so run it off-peak):
 
 ```sql
-SELECT 'heap' AS part, * FROM pgstattuple('audit_event')
-UNION ALL
-SELECT 'toast', * FROM pgstattuple(
-  (SELECT reltoastrelid FROM pg_class WHERE relname = 'audit_event')::regclass);
+SELECT r.part, t.*
+FROM (
+  SELECT 'heap' AS part, oid
+  FROM pg_class
+  WHERE oid = 'audit_event'::regclass
+  UNION ALL
+  SELECT 'toast', reltoastrelid
+  FROM pg_class
+  WHERE oid = 'audit_event'::regclass
+    AND reltoastrelid <> 0   -- some tables have no TOAST table
+) r
+CROSS JOIN LATERAL pgstattuple(r.oid) t;
 ```
 
 Dead tuples and last vacuum:
@@ -194,3 +232,5 @@ SELECT relname, n_live_tup, n_dead_tup, last_vacuum, last_autovacuum
 FROM pg_stat_user_tables
 ORDER BY n_dead_tup DESC;
 ```
+
+Until next time.

@@ -7,7 +7,7 @@ SELECT setseed(0.42);
 -- Pools of realistic values. Rows pick from them by a hash of the row number.
 DROP TABLE IF EXISTS pool_doc, pool_msg, pool_ua;
 
--- type_specific_data: mixed sizes. Hex from md5 so pglz cannot shrink it much.
+-- details: mixed sizes. Hex from md5 so pglz cannot shrink it much.
 CREATE UNLOGGED TABLE pool_doc AS
 SELECT i AS id,
        -- compact text, like an app's JSON serializer writes it
@@ -28,12 +28,12 @@ FROM (SELECT i, random() AS r FROM generate_series(0, 9999) i) s;
 
 CREATE UNLOGGED TABLE pool_msg AS
 SELECT i AS id,
-       format('User %s %s %s %s in project %s. Request %s finished with status %s after %s ms.%s',
+       format('User %s %s %s %s in workspace %s. Request %s finished with status %s after %s ms.%s',
               'user' || (i % 500) || '@example.com',
-              (ARRAY['created','updated','deleted','paused','resumed'])[1 + i % 5],
-              (ARRAY['cluster','backup schedule','network allow list','api key','read replica'])[1 + i % 5],
-              'prod-db-' || (i % 300),
-              'project-' || (i % 800),
+              (ARRAY['created','updated','deleted','enabled','disabled'])[1 + i % 5],
+              (ARRAY['item','schedule','setting','token','report'])[1 + i % 5],
+              'item-' || (i % 300),
+              'workspace-' || (i % 800),
               md5(i::text),
               (ARRAY['OK','OK','OK','FAILED'])[1 + i % 4],
               (i * 37) % 9000,
@@ -47,9 +47,9 @@ SELECT i AS id,
          'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
          'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0.0.0 Safari/537.36 Edg/125.0.0.0',
          'Mozilla/5.0 (X11; Linux x86_64; rv:127.0) Gecko/20100101 Firefox/127.0',
-         'terraform-provider/1.4.2 (+https://registry.terraform.io) go-resty/2.13.1',
+         'Go-http-client/2.0',
          'python-requests/2.32.3',
-         'cli/2.8.0 (darwin; arm64) go1.22.4'
+         'curl/8.7.1'
        ])[1 + i % 6] AS ua
 FROM generate_series(0, 5) i;
 
@@ -61,27 +61,27 @@ BEGIN
   WHILE lo < n LOOP
     INSERT INTO audit_event
     SELECT gen_random_uuid(),
-           CASE WHEN g % 10 <> 0 THEN md5('acct' || abs(hashint8(g)) % 2000)::uuid END,
-           CASE WHEN g % 10 IN (0, 1, 2) THEN md5('org' || abs(hashint8(g)) % 400)::uuid END,
-           'account-' || abs(hashint8(g)) % 2000,
-           md5('proj' || abs(hashint8(g)) % 8000)::uuid,
-           'project-' || abs(hashint8(g)) % 8000,
-           CASE WHEN g % 4 <> 0 THEN md5('cl' || abs(hashint8(g)) % 30000)::uuid END,
-           CASE WHEN g % 4 <> 0 THEN 'prod-db-' || abs(hashint8(g)) % 30000 END,
+           CASE WHEN g % 10 <> 0 THEN md5('tenant' || abs(hashint8(g)) % 2000)::uuid END,
+           CASE WHEN g % 10 IN (0, 1, 2) THEN md5('group' || abs(hashint8(g)) % 400)::uuid END,
+           'tenant-' || abs(hashint8(g)) % 2000,
+           md5('ws' || abs(hashint8(g)) % 8000)::uuid,
+           'workspace-' || abs(hashint8(g)) % 8000,
+           CASE WHEN g % 4 <> 0 THEN md5('item' || abs(hashint8(g)) % 30000)::uuid END,
+           CASE WHEN g % 4 <> 0 THEN 'item-' || abs(hashint8(g)) % 30000 END,
            md5('u' || abs(hashint8(g)) % 50000)::uuid,
            'user' || abs(hashint8(g)) % 50000 || '@example.com',
            CASE WHEN g % 50 = 0 THEN 'support' || g % 20 || '@example.com' END,
-           (ARRAY['Cluster','Project','User','ApiKey','Backup'])[1 + g % 5],
+           (ARRAY['Item','Workspace','User','Token','Job'])[1 + g % 5],
            CASE WHEN g % 2 = 0 THEN gen_random_uuid() END,
            CASE WHEN g % 7 = 0 THEN md5('k' || g % 3000)::uuid END,
-           CASE WHEN g % 7 = 0 THEN 'ci-key-' || g % 3000 END,
+           CASE WHEN g % 7 = 0 THEN 'token-' || g % 3000 END,
            ua.ua,
            '10.' || g % 256 || '.' || (g / 256) % 256 || '.' || (g / 65536) % 256,
            m.msg,
            g % 23 <> 0,
            false,
-           (ARRAY['CLUSTER','PROJECT','USER','API_KEY','BACKUP','NETWORK','BILLING'])[1 + g % 7],
-           (ARRAY['CREATE','UPDATE','DELETE','PAUSE','RESUME','LOGIN','INVITE'])[1 + g % 7],
+           (ARRAY['ITEM','WORKSPACE','USER','TOKEN','JOB','SETTING','REPORT'])[1 + g % 7],
+           (ARRAY['CREATE','UPDATE','DELETE','ENABLE','DISABLE','LOGIN','INVITE'])[1 + g % 7],
            d.doc,
            t_from + (t_to - t_from) * ((g - start_at)::float8 / n),
            NULL

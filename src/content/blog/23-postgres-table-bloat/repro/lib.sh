@@ -30,7 +30,7 @@ probe() {
   local db=$1
   psqlc "$db" -At -c "SET lock_timeout = '1s'; SELECT 'SELECT ok: ' || count(*) FROM (SELECT 1 FROM audit_event LIMIT 10) s" 2>&1 | grep -v '^LINE\|^ *\^' | sed 's/^/  /' || true
   psqlc "$db" -At -c "SET lock_timeout = '1s';
-    INSERT INTO audit_event (id, account_id, entity_name, message, is_successful, resource_type, event_type, created_on)
-    VALUES (gen_random_uuid(), gen_random_uuid(), 'Cluster', 'probe', true, 'CLUSTER', 'UPDATE', now())
+    INSERT INTO audit_event (id, tenant_id, entity_name, message, is_successful, object_type, event_type, created_on)
+    VALUES (gen_random_uuid(), gen_random_uuid(), 'Item', 'probe', true, 'ITEM', 'UPDATE', now())
     RETURNING 'INSERT ok'" 2>&1 | grep -v '^INSERT 0\|^LINE\|^ *\^' | sed 's/^/  /' || true
 }

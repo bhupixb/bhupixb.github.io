@@ -1,4 +1,6 @@
 # Results, Postgres 13.23 in Docker on Colima (6 vCPU, 12 GB, Apple Silicon NVMe)
+# Column and value names were made generic after this run. A small re-run with the
+# new names gave the same picture (86% free space, 0 dead tuples), with ~2% smaller rows.
 
 ## load + bloat
 ### load

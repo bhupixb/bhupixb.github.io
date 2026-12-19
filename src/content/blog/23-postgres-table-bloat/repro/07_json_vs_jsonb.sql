@@ -1,7 +1,7 @@
 -- Same rows, json vs jsonb. Stored size per value (after TOAST compression) and table size.
 DROP TABLE IF EXISTS doc_json, doc_jsonb;
-CREATE TABLE doc_json  AS SELECT id, type_specific_data        AS doc FROM audit_event;
-CREATE TABLE doc_jsonb AS SELECT id, type_specific_data::jsonb AS doc FROM audit_event;
+CREATE TABLE doc_json  AS SELECT id, details        AS doc FROM audit_event;
+CREATE TABLE doc_jsonb AS SELECT id, details::jsonb AS doc FROM audit_event;
 VACUUM ANALYZE doc_json, doc_jsonb;
 
 SELECT t, pg_size_pretty(pg_relation_size(c.oid))     AS heap,
