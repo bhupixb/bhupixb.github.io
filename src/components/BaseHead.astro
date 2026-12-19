@@ -47,6 +47,9 @@ const imageURL = new URL(image, Astro.site)
 <link rel="sitemap" href="/sitemap-index.xml" />
 <link rel="alternate" type="application/rss+xml" title={SITE.TITLE} href={new URL("rss.xml", Astro.site)} />
 
+<!-- GoatCounter page view analytics: no cookies. It does not count localhost. -->
+<script is:inline data-goatcounter="https://bhupixb2.goatcounter.com/count" async src="https://gc.zgo.at/count.js"></script>
+
 <script is:inline>
   const theme = localStorage.theme
   const prefersDark = window.matchMedia("(prefers-color-scheme: dark)").matches

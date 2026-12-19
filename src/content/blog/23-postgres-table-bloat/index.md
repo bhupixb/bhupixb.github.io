@@ -12,6 +12,8 @@ tags:
 
 We have an `audit_event` table in Postgres. It records who did what: user, account, a message, and a small JSON blob with details. Rows are only inserted, never updated.
 
+![A 7.7 GB table that is 86% empty pages, VACUUM FULL, and the same table at 1 GB, 7.2x smaller.](./cover.png)
+
 We run database migrations with Flyway when the app starts. One deploy had a small DDL change to this table.
 
 A text column in the table has a `CHECK` constraint that lists the values it allows. We needed to allow one more value, so the migration replaced the constraint with a new one. Something like this:
